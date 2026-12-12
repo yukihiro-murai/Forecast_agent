@@ -19,8 +19,8 @@
 const APP_JOURNAL_PROP = 'APP_WRITE_JOURNAL';
 
 /** 書きかけの控えがあるか（{ id, fileId, label, planId, at } か null） */
-function appJournalPending_() {
-  const raw = appProps_().getProperty(APP_JOURNAL_PROP);
+function appJournalPending_(props = appProps_()) {
+  const raw = props.getProperty(APP_JOURNAL_PROP);
   if (!raw) return null;
   try { return JSON.parse(raw); } catch (e) { return { id: '', fileId: '', label: '（読めない控え）', planId: '', at: '' }; }
 }

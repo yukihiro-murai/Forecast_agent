@@ -259,8 +259,8 @@ function appHousekeepingFinish_(res) {
 }
 
 /** 手入れの印（無ければ null）。前の版の形（state が無い: 始めた時刻 at と、かかった時間 durationMs の結果）もそのまま返す */
-function appHousekeepingLast_() {
-  try { return JSON.parse(appProps_().getProperty(APP_HOUSEKEEPING_PROP) || 'null'); } catch (e) { return null; }
+function appHousekeepingLast_(props = appProps_()) {
+  try { return JSON.parse(props.getProperty(APP_HOUSEKEEPING_PROP) || 'null'); } catch (e) { return null; }
 }
 
 /** 印の、手入れを始めた時刻（ミリ秒。読めなければ NaN） */
@@ -299,8 +299,8 @@ function appHousekeepingSettled_(hk, now, graceMs) {
 }
 
 /** ホームと状態の点検に出す手入れの印: 印に stalled（始めたまま止まった）と lastDoneAt（最後に終わった時刻）を足したもの（無ければ null） */
-function appHousekeepingStatus_() {
-  const hk = appHousekeepingLast_();
+function appHousekeepingStatus_(props) {
+  const hk = appHousekeepingLast_(props);
   if (!hk || typeof hk !== 'object') return null;
   return Object.assign({}, hk, { stalled: appHousekeepingStalled_(hk, new Date()), lastDoneAt: appHousekeepingDoneAt_(hk) });
 }

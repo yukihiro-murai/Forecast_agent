@@ -28,12 +28,12 @@ function appHomeFyOptions_() {
   return out;
 }
 
-function appHome_(ctx, fyAsked) {
+function appHome_(ctx, fyAsked, statusProps) {
   // 頼まれた年度は、選べる年度のうちのどれかだけ（ほかは既定の年度にする）
   const ask = String(fyAsked || '');
   const fy = appHomeFyOptions_().indexOf(ask) >= 0 ? ask : '';
   const out = appCachedRead_('HOME\u0001' + ctx.actor + '\u0001' + appToday_() + '\u0001' + fy, () => appHomeData_(ctx, fy));
-  if (appHasRole_(ctx.roles, 'ADMIN')) out.system = appHomeSystem_();
+  if (appHasRole_(ctx.roles, 'ADMIN')) out.system = appHomeSystem_(statusProps);
   out.at = appNowIso_();
   return out;
 }
@@ -104,16 +104,16 @@ function appHomeTotals_(plans, fy, used) {
 }
 
 /** 仕組みの状態（管理者）。バックアップは、バックアップしたときに残した要点を読む（ドライブを数えない。Backup.js の appBackupStatusFast_）。手入れは印に止まったか（stalled）を足す */
-function appHomeSystem_() {
+function appHomeSystem_(props) {
   let backup = null;
-  try { backup = appBackupStatusFast_(); } catch (e) { backup = { error: String(e && e.message || e) }; }
+  try { backup = appBackupStatusFast_(props); } catch (e) { backup = { error: String(e && e.message || e) }; }
   let backupAuto = null;   // 毎日のバックアップのトリガーが無いときだけ: 自動で作る仕組みの状態（Backup.js。画面が文を選ぶ）
-  try { if (backup && backup.enabled === false) backupAuto = appBackupAutoStatus_(); } catch (e) { backupAuto = null; }
+  try { if (backup && backup.enabled === false) backupAuto = appBackupAutoStatus_(props); } catch (e) { backupAuto = null; }
   let journal = null;
-  try { journal = appJournalPending_(); } catch (e) { journal = null; }
+  try { journal = appJournalPending_(props); } catch (e) { journal = null; }
   let autoResearch = null;   // 自動の AI 調査（AutoResearch.js）
-  try { autoResearch = appAutoResearchStatus_(); } catch (e) { autoResearch = { error: String(e && e.message || e) }; }
+  try { autoResearch = appAutoResearchStatus_(props); } catch (e) { autoResearch = { error: String(e && e.message || e) }; }
   let bulk = null;   // 全部の計画をまとめて動かした結果のうち、まだ片付いていない計画（Bulk.js）
-  try { bulk = appBulkHome_(); } catch (e) { bulk = null; }
-  return { backup: backup, backupAuto: backupAuto, housekeeping: appHousekeepingStatus_(), journal: journal, autoResearch: autoResearch, bulk: bulk };
+  try { bulk = appBulkHome_(props); } catch (e) { bulk = null; }
+  return { backup: backup, backupAuto: backupAuto, housekeeping: appHousekeepingStatus_(props), journal: journal, autoResearch: autoResearch, bulk: bulk };
 }

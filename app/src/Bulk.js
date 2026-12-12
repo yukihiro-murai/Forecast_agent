@@ -15,9 +15,9 @@ const APP_BULK_KIND = { FORECAST: 'FORECAST.RUN', BACKTEST: 'MEASURE.BACKTEST' }
 /** 動いている印のまま、今の計画の処理がこれより長く止まっていれば、新しく始めてよい（止まった鎖） */
 const APP_BULK_STALE_MS = 60 * 60 * 1000;
 
-function appBulkState_() {
+function appBulkState_(props = appProps_()) {
   try {
-    const st = JSON.parse(appProps_().getProperty(APP_BULK_PROP) || '{}');
+    const st = JSON.parse(props.getProperty(APP_BULK_PROP) || '{}');
     return st && typeof st === 'object' ? st : {};
   } catch (e) {
     return {};
@@ -161,8 +161,8 @@ function appBulkAfterJob_(job, status) {
  * 同じ処理を済ませていない計画（予測なら、終わった後に済んだ予測の回が無い計画）。無ければ null。
  * 返り値 { finishedAt, items: [{ planId, name, kind（FORECAST・BACKTEST）, status, error }] }
  */
-function appBulkHome_() {
-  const st = appBulkState_();
+function appBulkHome_(props) {
+  const st = appBulkState_(props);
   if (!st.mode || st.active || !st.finishedAt) return null;
   if (new Date().getTime() - Date.parse(st.finishedAt) > 7 * 864e5) return null;
   const list = [].concat((st.forecastDone || (st.mode === 'FORECAST' ? st.done : []) || []).map(x => Object.assign({ kind: 'FORECAST' }, x)),

@@ -263,15 +263,27 @@ function appSerialize_(v) {
 
 function appBootstrap_(ctx) {
   const isAdmin = appHasRole_(ctx.roles, 'ADMIN');
+  const setUp = appIsSetUp_();
+  let activeJob = null;
+  let statusProps;
+  if (setUp && ctx.user.email) {
+    try {
+      // 処理一覧のために取得済みの値を、同じ応答の管理者向け状態表示だけに再利用する。
+      // 許可判定、起動時の更新、次のリクエストには使わない。取得できないときは個別に読む。
+      const all = appProps_().getProperties();
+      if (isAdmin) statusProps = { getProperty: key => Object.prototype.hasOwnProperty.call(all, key) ? all[key] : null };
+      activeJob = appActiveJobOf_(ctx.user.email, all);
+    } catch (e) { activeJob = null; }
+  }
   return {
     app: { name: APP_NAME, nameJa: APP_NAME_JA, version: APP_VERSION },
     user: { email: ctx.user.email, isOwner: ctx.user.isOwner, isAdmin: isAdmin,
       roles: ctx.roles.map(r => ({ role: r.role, label: APP_ROLE_LABELS[r.role], scopeType: r.scope_type, clientId: r.client_id })) },
-    setUp: appIsSetUp_(),
+    setUp: setUp,
     allowed: true,
-    activeJob: (() => { try { return ctx.user.email && appIsSetUp_() ? appActiveJobOf_(ctx.user.email) : null; } catch (e) { return null; } })(),
+    activeJob: activeJob,
     // ホームの中身も最初に渡す（開いてすぐ出せる。通信を 1 回減らす）。読めなければ画面が読み直す
-    home: (() => { try { return appIsSetUp_() && appHasRole_(ctx.roles, 'VIEWER') ? appHome_(ctx) : null; } catch (e) { Logger.log('ホームの中身: ' + (e && e.message ? e.message : e)); return null; } })()
+    home: (() => { try { return setUp && appHasRole_(ctx.roles, 'VIEWER') ? appHome_(ctx, undefined, statusProps) : null; } catch (e) { Logger.log('ホームの中身: ' + (e && e.message ? e.message : e)); return null; } })()
   };
 }
 

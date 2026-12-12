@@ -81,8 +81,8 @@ function appAutoResearchLabel_(code) {
 }
 
 /** 止めるスイッチ: Script Properties の AUTO_RESEARCH_ENABLED が 'false'（か '0'）なら動かさない。無ければ動かす */
-function appAutoResearchEnabled_() {
-  const v = String(appProps_().getProperty(APP_AUTO_RESEARCH_SWITCH) || '').trim().toLowerCase();
+function appAutoResearchEnabled_(props = appProps_()) {
+  const v = String(props.getProperty(APP_AUTO_RESEARCH_SWITCH) || '').trim().toLowerCase();
   return v !== 'false' && v !== '0';
 }
 
@@ -106,9 +106,9 @@ function appAutoResearchGist_(msg, max) {
 
 // ---- 状態の控え ----
 
-function appAutoResearchState_() {
+function appAutoResearchState_(props = appProps_()) {
   try {
-    const st = JSON.parse(appProps_().getProperty(APP_AUTO_RESEARCH_PROP) || '{}');
+    const st = JSON.parse(props.getProperty(APP_AUTO_RESEARCH_PROP) || '{}');
     return st && typeof st === 'object' ? st : {};
   } catch (e) {
     return {};
@@ -443,8 +443,8 @@ function appAutoResearchAfterJob_(job, status) {
 // ---- トリガー ----
 
 /** トリガーを確かめた控え: { date, installed, reason, schedule } */
-function appAutoResearchChecked_() {
-  try { return JSON.parse(appProps_().getProperty(APP_AUTO_RESEARCH_CHECKED_PROP) || 'null'); } catch (e) { return null; }
+function appAutoResearchChecked_(props = appProps_()) {
+  try { return JSON.parse(props.getProperty(APP_AUTO_RESEARCH_CHECKED_PROP) || 'null'); } catch (e) { return null; }
 }
 
 /**
@@ -511,8 +511,8 @@ function appAutoResearchOnOpen_(ctx) {
  * stalePlans = 最後の A-4 から 7 日を過ぎた対象の計画（古い順）と、自動で最後に試した結果（準備ができていない理由など）。
  * 状態と理由の印には、画面の名前（statusLabel・reasonLabel・viaLabel）を添える
  */
-function appAutoResearchStatus_() {
-  const st = appAutoResearchState_();
+function appAutoResearchStatus_(props) {
+  const st = appAutoResearchState_(props);
   const now = appAutoResearchNow_();
   const nowMs = now.getTime();
   const fy = appFy_(now);
@@ -520,7 +520,7 @@ function appAutoResearchStatus_() {
   let plans = null;
   try { plans = appCachedRead_('AUTO_RESEARCH\u0001' + fy, () => appAutoResearchPlans_(fy)); } catch (e) { plans = null; }
   const tried = st.tried || {};
-  const trig = appAutoResearchChecked_();
+  const trig = appAutoResearchChecked_(props);
   const chain = st.chain && nowMs - new Date(st.chain.startedAt).getTime() < 2 * 3600 * 1000 ? st.chain : null;   // 2 時間より前のものは止まったとみなす
   const lastTick = st.lastTick ? Object.assign({}, st.lastTick, { statusLabel: L(st.lastTick.status), reasonLabel: L(st.lastTick.reason), viaLabel: L(st.lastTick.via) }) : null;
   const lastResult = st.lastResult ? Object.assign({}, st.lastResult, { statusLabel: L(st.lastResult.status) }) : null;
@@ -533,7 +533,7 @@ function appAutoResearchStatus_() {
     maxPlans: APP_AUTO_RESEARCH_MAX_PER_NIGHT, today: n.date === appAutoResearchNightOf_(now),
     label: n.date + ' の晩: 使った時間 ' + usedMin + ' 分（上限 ' + limitMin + ' 分）・始めた計画 ' + Number(n.count || 0) + '（上限 ' + APP_AUTO_RESEARCH_MAX_PER_NIGHT + '）' } : null;
   return {
-    enabled: appAutoResearchEnabled_(),
+    enabled: appAutoResearchEnabled_(props),
     schedule: { hour: APP_AUTO_RESEARCH_HOUR, minute: APP_AUTO_RESEARCH_MINUTE, endHour: APP_AUTO_RESEARCH_END_HOUR,
       label: '毎日 ' + APP_AUTO_RESEARCH_HOUR + ':' + ('0' + APP_AUTO_RESEARCH_MINUTE).slice(-2) + ' ごろ（毎日の手入れの後）から ' + APP_AUTO_RESEARCH_END_HOUR + ' 時まで' },
     trigger: trig ? { installed: !!trig.installed, checkedOn: trig.date || '', reason: trig.reason || '', reasonLabel: L(trig.reason),

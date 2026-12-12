@@ -133,9 +133,9 @@ function appBackupStatus_() {
  * 要点がまだ無い（この版になってからバックアップしていない）ときだけ、今までどおりドライブを数え、5 分控える。
  * 「有効」はどちらでも毎回トリガーを見る（getProjectTriggers の 1 回。アプリの外でトリガーを消しても、すぐに「無効」と出す）
  */
-function appBackupStatusFast_() {
+function appBackupStatusFast_(props = appProps_()) {
   let s = null;
-  try { s = JSON.parse(appProps_().getProperty(APP_BACKUP_STATUS_PROP) || 'null'); } catch (e) { s = null; }
+  try { s = JSON.parse(props.getProperty(APP_BACKUP_STATUS_PROP) || 'null'); } catch (e) { s = null; }
   if (s && typeof s === 'object') {
     const latestAt = Number(s.latestAt) || 0;
     return { enabled: appBackupEnabled_(), count: Number(s.count) || 0, latest: String(s.latest || ''),
@@ -158,14 +158,14 @@ function appEnableBackup_() {
 }
 
 /** 止めるスイッチ: Script Properties の BACKUP_AUTO_ENABLE が 'false'（か '0'）なら、トリガーを自動では作らない。無ければ作る */
-function appBackupAutoEnabled_() {
-  const v = String(appProps_().getProperty(APP_BACKUP_AUTO_SWITCH) || '').trim().toLowerCase();
+function appBackupAutoEnabled_(props = appProps_()) {
+  const v = String(props.getProperty(APP_BACKUP_AUTO_SWITCH) || '').trim().toLowerCase();
   return v !== 'false' && v !== '0';
 }
 
 /** トリガーを確かめた控え: { date, installed, reason } */
-function appBackupAutoChecked_() {
-  try { return JSON.parse(appProps_().getProperty(APP_BACKUP_AUTO_CHECKED_PROP) || 'null'); } catch (e) { return null; }
+function appBackupAutoChecked_(props = appProps_()) {
+  try { return JSON.parse(props.getProperty(APP_BACKUP_AUTO_CHECKED_PROP) || 'null'); } catch (e) { return null; }
 }
 
 /**
@@ -224,8 +224,8 @@ function appBackupOnOpen_(ctx) {
  * ホームに出す、自動で作る仕組みの状態（トリガーが無いときだけ。画面が文を選ぶ）: { off（止めるスイッチ）, checkedOn, checkedToday, reason }
  * checkedToday: 今日（日本時間）はもう確かめた。その日のうちは所有者が開いても確かめ直さないので、自動で作るのは次の日以降になる
  */
-function appBackupAutoStatus_() {
-  const c = appBackupAutoChecked_();
+function appBackupAutoStatus_(props) {
+  const c = appBackupAutoChecked_(props);
   const on = c && c.date ? String(c.date) : '';
-  return { off: !appBackupAutoEnabled_(), checkedOn: on, checkedToday: !!on && on === appToday_(), reason: c && c.reason ? String(c.reason) : '' };
+  return { off: !appBackupAutoEnabled_(props), checkedOn: on, checkedToday: !!on && on === appToday_(), reason: c && c.reason ? String(c.reason) : '' };
 }

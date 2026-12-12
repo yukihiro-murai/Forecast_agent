@@ -185,8 +185,7 @@ function appJobSave_(job) {
 }
 
 /** 処理の記録の一覧（古い順）。置き場は 1 回でまとめて読む（getProperties） */
-function appJobList_() {
-  const all = appProps_().getProperties();
+function appJobList_(all = appProps_().getProperties()) {
   return Object.keys(all).filter(k => k.indexOf(APP_JOB_PREFIX) === 0 && k.indexOf(APP_JOB_RESULT_PREFIX) !== 0)
     .map(k => { try { return JSON.parse(all[k]); } catch (e) { return null; } })
     .filter(Boolean)
@@ -240,8 +239,8 @@ function appIsJobTrigger_(uid) {
 }
 
 /** その人の、まだ終わっていない処理（画面を開き直したときに続きから待つため） */
-function appActiveJobOf_(email) {
-  const j = appJobList_().filter(x => x.requestedBy === email && (x.status === 'QUEUED' || (x.status === 'RUNNING' && !appJobIsStale_(x)))).pop();
+function appActiveJobOf_(email, all) {
+  const j = appJobList_(all).filter(x => x.requestedBy === email && (x.status === 'QUEUED' || (x.status === 'RUNNING' && !appJobIsStale_(x)))).pop();
   return j ? { jobId: j.id, kind: j.kind, status: j.status, payload: appJobClientPayload_(j.payload) } : null;
 }
 
