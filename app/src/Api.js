@@ -327,7 +327,7 @@ function appBootstrap_(ctx) {
     try {
       // 処理一覧のために取得済みの値を、同じ応答の管理者向け状態表示だけに再利用する。
       // 許可判定、起動時の更新、次のリクエストには使わない。取得できないときは個別に読む。
-      const all = appProps_().getProperties();
+      const all = appPropsAll_(isAdmin);
       if (isAdmin) statusProps = { getProperty: key => Object.prototype.hasOwnProperty.call(all, key) ? all[key] : null };
       activeJob = appActiveJobOf_(ctx.user.email, all);
     } catch (e) { activeJob = null; }

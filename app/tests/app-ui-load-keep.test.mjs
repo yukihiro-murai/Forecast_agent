@@ -49,7 +49,7 @@ env.run(`appPlanNumbers_ = function(){ return { annual: { p10: 900, p50: 1000, p
 
 // ---- 画面: google.script.run をモックのサーバーにつなぐ（呼ばれた順に控え、flush() で応答を流す） ----
 const makeUi = (boot) => {
-  const queue = [], calls = [], timers = [];
+  const queue = [], calls = [], timers = [], visibility = [];
   const makeRunner = () => { const t = { ok: null, fail: null }; const p = new Proxy(t, { get: (o, k) => {
     if (k === 'withSuccessHandler') return (fn) => { o.ok = fn; return p; };
     if (k === 'withFailureHandler') return (fn) => { o.fail = fn; return p; };
@@ -73,7 +73,7 @@ const makeUi = (boot) => {
   const js = uiHtml.slice(uiHtml.indexOf('<script>') + 8, uiHtml.lastIndexOf('</script>'))
     .replace('<?!= charsJs ?>', 'var YOMI_POSE = new Proxy({}, { get: () => "" }); var CHAR_SVG = new Proxy({}, { get: () => "" });')
     .replace('<?!= bootJson ?>', JSON.stringify(Object.assign({ app: { name: 'T', version: 'x' }, user: { email: OWNER, isOwner: true, isAdmin: true, roles: [{ role: 'ADMIN', scopeType: 'ALL' }] }, setUp: true, allowed: true }, boot || {})));
-  const ui = vm.createContext({ document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
+  const ui = vm.createContext({ document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [], addEventListener(type, fn) { if (type === 'visibilitychange') visibility.push(fn); } },
     setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout() {}, confirm: () => false,
     window: { addEventListener() {}, innerWidth: 1280, innerHeight: 800, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} } },
     google: { script: { get run() { return makeRunner(); } } } });
@@ -81,7 +81,7 @@ const makeUi = (boot) => {
   const run = (code, vars) => { Object.assign(ui, vars || {}); return vm.runInContext(code, ui); };
   /** code を動かし、その間に呼ばれた入口（応答を流した後の分も含む）を返す */
   const callsOf = (code) => { const n = calls.length; run(code); flush(); timers.length = 0; return calls.slice(n).filter((f) => f !== 'apiJobStatus'); };
-  return { run, flush, finishJobs, callsOf, calls, timers, el };
+  return { run, flush, finishJobs, callsOf, calls, timers, el, visibility };
 };
 
 const u = makeUi();
@@ -240,6 +240,30 @@ assert.deepEqual(callsOf(`go('forecast')`).sort(), ['apiForecastPage', 'apiListP
   // 保存などの後（古いの印）は、先読みの控えを捨てる
   u3.run('crossStale()');
   assert.equal(u3.run('Object.keys(S.fcMem).length'), 0, '控えを捨てる');
+}
+
+// 非表示ならキューを保留し、復帰後も計画一覧とメーカー詳細の先読みを重ねない。
+{
+  const hidden = makeUi();
+  hidden.flush();
+  hidden.timers.length = 0;
+  const start = hidden.calls.length;
+  hidden.run("document.hidden = true; S.homePre = false; homePreKick()");
+  hidden.timers.splice(0).forEach(fn => fn());
+  hidden.run("S.fcPreQ = [__id]; fcPreNext()", { __id: X });
+  assert.deepEqual(hidden.calls.slice(start), [], '非表示の間は先読みしない');
+  hidden.run("document.hidden = false");
+  hidden.visibility.forEach(fn => fn());
+  assert.deepEqual(hidden.calls.slice(start), ['apiListPlans'], '復帰直後は一覧だけ');
+  hidden.run("fcPreNext()");
+  assert.equal(hidden.calls.length - start, 1, '一覧が返るまでメーカー詳細を重ねない');
+  hidden.flush();
+  hidden.run('fcPreNext(); preNext()');
+  assert.deepEqual(hidden.calls.slice(start), ['apiListPlans','apiForecastPage'], 'メーカー詳細と分析を重ねない');
+  hidden.flush();
+  hidden.run('preNext()');
+  assert.equal(hidden.calls.at(-1), 'apiCrossMaker', '保留した分析を再開');
+  hidden.flush();
 }
 
 console.log('app-ui-load-keep: ok');

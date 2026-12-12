@@ -45,7 +45,25 @@ assert.deepEqual(home.learningSummary, {health: [flag], pendingCount: 2, proposa
 assert.ok(home.system);
 assert.equal(env.call('apiHome()').learningSummary, undefined, 'ホームの控えには要約を混ぜない');
 env.as(MEMBER);
-const member = boot().home;
+// 閲覧者のジョブは利用者側だけから取得する。スクリプト側に残る古いジョブは無視する。
+const props = env.ctx.PropertiesService;
+const getScript = props.getScriptProperties;
+let scriptLists = 0;
+props.getScriptProperties = () => {
+  const obj = getScript(), list = obj.getProperties;
+  obj.getProperties = () => { scriptLists++; return list(); };
+  return obj;
+};
+const job = {id:'current', requestedBy: MEMBER, status:'QUEUED', kind:'PLAN.RUN', payload:{planId:'P1'}};
+getScript().setProperty('APP_JOB_old', JSON.stringify({...job, id:'stale'}));
+props.getUserProperties().setProperty('APP_JOB_current', JSON.stringify(job));
+const memberBoot = boot();
+assert.equal(memberBoot.activeJob.jobId, 'current');
+assert.equal(scriptLists, 0, '閲覧者のジョブ確認でScript Properties全件を取得しない');
+getScript().deleteProperty('APP_JOB_old');
+props.getUserProperties().deleteProperty('APP_JOB_current');
+props.getScriptProperties = getScript;
+const member = memberBoot.home;
 assert.equal(member.learningSummary, undefined);
 assert.equal(member.system, undefined);
 env.as(OUTSIDER);

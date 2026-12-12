@@ -48,12 +48,14 @@ function appProps_() {
   return facade;
 }
 
-/** 2 つの置き場の値をまとめた写し（それぞれの置き場に置くキーだけ。間違った置き場に残った古い値は見ない） */
-function appPropsAll_() {
+/** 正しい置き場の値だけを写す。利用者のジョブ一覧だけが必要なときはスクリプト側の全件取得を省く。 */
+function appPropsAll_(includeScript = true) {
   appPropsMoveOnce_();
   const out = {};
-  const s = PropertiesService.getScriptProperties().getProperties();
-  Object.keys(s).forEach(k => { if (appPropsInScript_(k)) out[k] = s[k]; });
+  if (includeScript) {
+    const s = PropertiesService.getScriptProperties().getProperties();
+    Object.keys(s).forEach(k => { if (appPropsInScript_(k)) out[k] = s[k]; });
+  }
   const u = PropertiesService.getUserProperties().getProperties();
   Object.keys(u).forEach(k => { if (!appPropsInScript_(k)) out[k] = u[k]; });
   return out;

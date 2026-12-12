@@ -1083,7 +1083,12 @@ function ldRetryVisible(){
 (function(){
   function kick(){ try { if (typeof document === 'undefined' || !document.hidden) ldRetryVisible(); } catch (e) { /* 起動直後でも落とさない */ } }
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('online', kick);
-  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function(){ if (!document.hidden) kick(); });
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function(){
+    if (document.hidden) return;
+    kick();
+    if (S.preQ && S.preQ.length) preNext();
+    if (S.fcPreQ && S.fcPreQ.length) fcPreNext();
+  });
 })();
 /**
  * 先読み（ほかの画面の中身を、今の画面が待っていない間に 1 つずつ裏で読む。2026-10-13 村井さん「読み込みが遅すぎる」）。
@@ -1095,8 +1100,9 @@ S.preQ = [];
 function preload(jobs){ S.preQ = S.preQ.concat(jobs); preNext(); }
 function preNext(){
   clearTimeout(S.preT);
-  if (!S.preQ.length || S.preBusy) return;
-  if (S.pending > 0 || S.writing || S.job || S.starting) { S.preT = setTimeout(preNext, 1500); return; }
+  if (!S.preQ.length || S.preBusy || (typeof document !== 'undefined' && document.hidden)) return;
+  // 画面用とメーカー別の先読みは合わせて1件ずつ。非表示中の続きはvisibilitychangeで再開。
+  if (S.fcPreBusy || S.pending > 0 || S.writing || S.job || S.starting) { S.preT = setTimeout(preNext, 1500); return; }
   var j = S.preQ.shift(), key = j[0], fn = j[1];
   if (!READS[fn] || (j[5] ? !j[5]() : ldBusy(key) || !!S.ld[key])) return preNext();
   var t = { loading: true, start: Date.now() };
@@ -3182,8 +3188,9 @@ function fcPrefetch(ids){
 }
 function fcPreNext(){
   var q = S.fcPreQ || [];
-  if (!q.length || S.fcPreBusy) return;
-  if (S.pending > 0 || S.writing || S.job || S.starting) { S.fcPreT = setTimeout(fcPreNext, 1500); return; }
+  clearTimeout(S.fcPreT);
+  if (!q.length || S.fcPreBusy || (typeof document !== 'undefined' && document.hidden)) return;
+  if (S.preBusy || S.pending > 0 || S.writing || S.job || S.starting) { S.fcPreT = setTimeout(fcPreNext, 1500); return; }
   var id = q.shift(), m = S.fcMem[id];
   var fresh = m && Object.keys(FC_PARTS).every(function(p){ return m[p] && Date.now() - m[p].at < LD_KEEP; });
   var busyNow = Object.keys(FC_PARTS).some(function(p){ var x = S.ld[FC_PARTS[p][0]]; return x && x.loading && x.tag === id; });
