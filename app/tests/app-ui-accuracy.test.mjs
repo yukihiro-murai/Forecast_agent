@@ -130,4 +130,17 @@ const text = (html) => unesc(String(html).replace(/<[^>]*>/g, ' '));
   for (const h of [one, three, h2, h3, c1, c2, mape, bias]) assert.doesNotMatch(h, /undefined|NaN/);
 }
 
+// 詳細を受け取ったときと同じ見せ方。要約だけでは学びの詳細を読み込み済みにしない。
+{
+  const plans = [{planId:'P1', fy:'2026', mape:0.14, mapeN:4}];
+  const health = [{planId:'P1', fy:2026, key:'factor_clamp'}];
+  const h = {fy:'2026', plans};
+  const detail = {health, pending:[{proposals:[{}, {}]}]};
+  const full = run('S.lr.ai = __d; homeLearnCard(__h, __h.plans)', {__d:detail, __h:h});
+  h.learningSummary = {health, pendingCount:1, proposalCount:2};
+  const summary = run('S.lr.ai = null; homeLearnCard(__h, __h.plans)', {__h:h});
+  assert.equal(summary, full);
+  assert.equal(run("ldNeed('lrAi', !!S.lr.ai)"), true);
+}
+
 console.log('app-ui-accuracy: all tests passed');

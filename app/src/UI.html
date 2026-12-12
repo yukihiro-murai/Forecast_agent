@@ -2436,7 +2436,7 @@ function viewHome(){
   var head = '<div class="page-head"><h1>ホーム</h1>' + homeFySelect(h) + '</div>';
   // 計画が無い年度は、よみの案内 1 枚だけ（「まだありません」を重ねない）
   if (!plans.length) return head + homeHero(h);
-  homeLearnKick();
+  if (!h.learningSummary) homeLearnKick();
   homePreKick();
   return head + homeHero(h) + homeKpis(h, plans) + homeSkyCard(plans)
     + '<div class="hm-pair">' + homeLearnCard(h, plans) + homeInsightCard(plans) + '</div>';
@@ -2582,7 +2582,9 @@ var HM_PEND_ICON = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" s
 var HM_ACC_ICON = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="32" r="20" fill="#E5F6FD"/><circle cx="32" cy="32" r="12"/><circle cx="32" cy="32" r="4" fill="currentColor" stroke="none"/></svg>';
 function homeLearnCard(h, plans){
   var head = '<div class="card-head"><h2>学び</h2></div>';
-  var d = S.lr.ai, x = S.ld.lrAi;
+  // 要約を詳細の取得済みデータとしては扱わない。学びの画面では従来どおり詳細を読む。
+  var summary = !S.lr.ai && h.learningSummary;
+  var d = S.lr.ai || summary, x = S.ld.lrAi;
   if (!d) {
     if (x && x.error) return '<div class="card">' + head + '<div class="hm-wait" role="alert"><span class="hm-yomi">' + YOMI_POSE.discover + '</span><span class="err-text">読み込めませんでした</span><span class="note">' + esc(x.error) + '</span>'
       + '<button class="btn btn-ghost" onclick="lrLoad(\'ai\')">もう一度読み込む</button></div></div>';
@@ -2607,11 +2609,12 @@ function homeLearnCard(h, plans){
   // 荒れの印が 1 種類だけなら、その印の名前で言う（補正が限度に張りついただけで「荒れています」とまとめない）
   var kinds = Object.keys(roughN), sub = nRough ? (kinds.length === 1 ? HOME_ROUGH_SHORT[kinds[0]] : '荒れています') + '（' + nRough + ' メーカー）' : m.v === null ? (zero ? '売上 0 円の月だけ' : '比べる実績はまだです')
     : few ? accFewSay(mw.fewMax) : '外れ幅 ' + (mw.v * 100).toFixed(1) + '%';
-  var pend = d.pending || [], nProp = pend.reduce(function(a, p){ return a + (p.proposals || []).length; }, 0);
-  var pTip = pend.length ? '承認待ち ' + pend.length + ' メーカー分。反映するまで予測には効きません' : '';
+  var pend = d.pending || [], pendingCount = summary ? summary.pendingCount : pend.length;
+  var nProp = summary ? summary.proposalCount : pend.reduce(function(a, p){ return a + (p.proposals || []).length; }, 0);
+  var pTip = pendingCount ? '承認待ち ' + pendingCount + ' メーカー分。反映するまで予測には効きません' : '';
   return '<div class="card">' + head + '<div class="hm-lr">'
     + '<div class="hm-lrbox"' + (wTip ? ' data-tip="' + esc(wTip) + '"' : '') + '><span class="hm-lric" aria-hidden="true">' + HM_ACC_ICON + '</span><span class="hm-lrt"><span class="k">外れ幅</span><span class="t1">' + (m.v === null ? '-' : (m.v * 100).toFixed(1) + '%') + '</span><span class="t2">' + esc(sub) + '</span></span></div>'
-    + '<div class="hm-lrbox"><span class="hm-lric" aria-hidden="true">' + HM_PEND_ICON + '</span><span class="hm-lrt"' + (pTip ? ' data-tip="' + esc(pTip) + '"' : '') + '><span class="k">承認待ちの見直し案</span><span class="t1 num">' + nProp + '<span class="u"> 件</span></span><span class="t2">' + (pend.length ? pend.length + ' メーカー' : 'いまはありません') + '</span></span>'
+    + '<div class="hm-lrbox"><span class="hm-lric" aria-hidden="true">' + HM_PEND_ICON + '</span><span class="hm-lrt"' + (pTip ? ' data-tip="' + esc(pTip) + '"' : '') + '><span class="k">承認待ちの見直し案</span><span class="t1 num">' + nProp + '<span class="u"> 件</span></span><span class="t2">' + (pendingCount ? pendingCount + ' メーカー' : 'いまはありません') + '</span></span>'
     + '</div>'
     + '</div></div>';
 }
@@ -5588,7 +5591,7 @@ function anMarket(d){
 //     外れた月の振り返り・外れの向きと対応・当たりの確かさ・人ごとの当たり・判断の履歴・予算の上乗せの当たり
 //   補正と重みの調整（シングルループ学習）… 前提はそのままで、AI が補正や重みの数字を直す学び。
 //     精度の天気・承認待ちの見直し案・重みの学び（情報源の信頼度）・調査ごとの当たり・偏りの縮め・外れ幅と幅の当たり（続きやすさ）・補正の履歴・着地の幅の学び
-// ホームの「学びの進み」も S.lr.ai と同じ読み込み（key 'lrAi'・lrLoad('ai')）を使う。
+// ホームの「学びの進み」は初期要約がないときに S.lr.ai と同じ読み込み（key 'lrAi'・lrLoad('ai')）を使う。
 // 画面の言葉（2026-10-06）: 事前分布 → 最初の見立て（破線）・事後分布 → 学んだ後（実線）・経験ベイズで縮めた偏り → 全体に寄せた偏り。
 // 専門の名前は「詳しく」の説明（カーソル）だけに出す。グラフにはすべて「表で見る」を付ける。道具の名前は lr で始める
 S.lr = { people: null, ai: null, more: {}, lessonView: 'big', calPlan: '' };
@@ -6505,8 +6508,13 @@ function lrLandingCard(x){
 // ==== END REGION: LEARNING ====
 
 // ---- 起動（区切りの外。最後に置く） ----
-try { render(); }
-catch (e) { try { console.error(e); } catch (x) {} }
+try {
+  var measureInitial = typeof performance !== 'undefined' && typeof performance.now === 'function' &&
+    document.documentElement && document.documentElement.hasAttribute && document.documentElement.hasAttribute('data-startup-total-ms');
+  var renderStart = measureInitial && performance.now();
+  render();
+  if (measureInitial) document.documentElement.setAttribute('data-startup-render-ms', String(Math.round(performance.now() - renderStart)));
+} catch (e) { try { console.error(e); } catch (x) {} }
 if (B.setUp && B.allowed && !B.home) homeLoad();   // 初期データにホームの中身が無ければ読む（失敗したらホームに理由と「もう一度読み込む」）
 else if (B.home) S.ld.home = { at: Date.now(), ms: 0 };   // 初期データのホームは、今読んだものとして控える（ほかの画面から戻ってもすぐには読み直さない。LD_KEEP）
 if (B.activeJob) { if (/^(PLAN\.(EDIT|RUN)|FORECAST\.RUN)/.test(B.activeJob.kind)) { if (B.activeJob.payload && B.activeJob.payload.planId) S.fc.planId = B.activeJob.payload.planId; go('forecast'); } try { render(); } catch (e) { try { console.error(e); } catch (x) {} } watchJob(B.activeJob); }

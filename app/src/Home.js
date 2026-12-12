@@ -28,12 +28,41 @@ function appHomeFyOptions_() {
   return out;
 }
 
-function appHome_(ctx, fyAsked, statusProps) {
+/** 既存の控えが整っていれば、ホームに必要な印と件数だけを渡す。無ければ画面から従来どおり取得する。 */
+function appHomeLearningSummary_(ctx, prefetched) {
+  if (!prefetched) return null;
+  try {
+    const text = prefetched[appReadCacheKey_(appAiLearningCacheKey_(ctx))];
+    if (!text) return null;
+    const data = JSON.parse(text);
+    if (!appAiLearningCacheValid_(data)) return null;
+    return {
+      health: data.health.map(h => ({ key:h.key, planId:h.planId, fy:h.fy })),
+      pendingCount: data.pending.length,
+      proposalCount: data.pending.reduce((sum, p) => sum + p.proposals.length, 0)
+    };
+  } catch (e) { return null; }
+}
+
+function appHome_(ctx, fyAsked, statusProps, initial) {
   // 頼まれた年度は、選べる年度のうちのどれかだけ（ほかは既定の年度にする）
   const ask = String(fyAsked || '');
   const fy = appHomeFyOptions_().indexOf(ask) >= 0 ? ask : '';
-  const out = appCachedRead_('HOME\u0001' + ctx.actor + '\u0001' + appToday_() + '\u0001' + fy, () => appHomeData_(ctx, fy));
-  if (appHasRole_(ctx.roles, 'ADMIN')) out.system = appHomeSystem_(statusProps);
+  const homeKey = 'HOME\u0001' + ctx.actor + '\u0001' + appToday_() + '\u0001' + fy;
+  const admin = appHasRole_(ctx.roles, 'ADMIN');
+  let prefetched;
+  if (initial) {
+    try {
+      const keys = [homeKey, appAiLearningCacheKey_(ctx)];
+      if (admin) keys.push(appAutoResearchCacheKey_(appFy_(appAutoResearchNow_())));
+      prefetched = appCacheChunksAll_(CacheService.getScriptCache(), keys.map(appReadCacheKey_));
+    } catch (e) { /* 一括取得できないときは従来の個別取得に戻る */ }
+  }
+  const out = appCachedRead_(homeKey, () => appHomeData_(ctx, fy), null, prefetched);
+  if (admin) out.system = appHomeSystem_(statusProps, prefetched);
+  // ホーム本体の控えには書き込まない。権限・日付・データの版が変われば学びも読み直す。
+  const summary = appHomeLearningSummary_(ctx, prefetched);
+  if (summary) out.learningSummary = summary;
   out.at = appNowIso_();
   return out;
 }
@@ -104,7 +133,7 @@ function appHomeTotals_(plans, fy, used) {
 }
 
 /** 仕組みの状態（管理者）。バックアップは、バックアップしたときに残した要点を読む（ドライブを数えない。Backup.js の appBackupStatusFast_）。手入れは印に止まったか（stalled）を足す */
-function appHomeSystem_(props) {
+function appHomeSystem_(props, prefetched) {
   let backup = null;
   try { backup = appBackupStatusFast_(props); } catch (e) { backup = { error: String(e && e.message || e) }; }
   let backupAuto = null;   // 毎日のバックアップのトリガーが無いときだけ: 自動で作る仕組みの状態（Backup.js。画面が文を選ぶ）
@@ -112,7 +141,7 @@ function appHomeSystem_(props) {
   let journal = null;
   try { journal = appJournalPending_(props); } catch (e) { journal = null; }
   let autoResearch = null;   // 自動の AI 調査（AutoResearch.js）
-  try { autoResearch = appAutoResearchStatus_(props); } catch (e) { autoResearch = { error: String(e && e.message || e) }; }
+  try { autoResearch = appAutoResearchStatus_(props, prefetched); } catch (e) { autoResearch = { error: String(e && e.message || e) }; }
   let bulk = null;   // 全部の計画をまとめて動かした結果のうち、まだ片付いていない計画（Bulk.js）
   try { bulk = appBulkHome_(props); } catch (e) { bulk = null; }
   return { backup: backup, backupAuto: backupAuto, housekeeping: appHousekeepingStatus_(props), journal: journal, autoResearch: autoResearch, bulk: bulk };

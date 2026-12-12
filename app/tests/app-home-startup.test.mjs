@@ -1,0 +1,96 @@
+/**
+ * ホーム初期表示の学びの要約、一括読み込み、計測の範囲を模擬環境で確かめる。
+ */
+import assert from 'node:assert/strict';
+import { setUpEnv, J, OWNER, MEMBER, OUTSIDER } from './gas-mock.mjs';
+
+const env = setUpEnv();
+const boot = () => J(env.boot());
+const learnKey = roles => env.run('appReadCacheKey_(appAiLearningCacheKey_({ roles: __roles }))', { __roles: roles });
+assert.equal(boot().home.learningSummary, undefined);
+env.call('apiAiLearning()');
+const full = learnKey([{role: 'ADMIN', scope_type: 'ALL'}]);
+const client = id => learnKey([{role:'ADMIN', scope_type:'CLIENT', client_id:id}]);
+assert.notEqual(client('A'), client('B'));
+assert.notEqual(client('A'), full);
+assert.ok(env.cache[full]);
+const cacheService = env.ctx.CacheService;
+const get = cacheService.getScriptCache;
+const reads = [];
+let failBatch = false;
+cacheService.getScriptCache = () => {
+  const obj = get(), all = obj.getAll;
+  obj.getAll = keys => {
+    reads.push(keys.length);
+    if (failBatch && keys.length > 2) throw new Error('getAll failed');
+    return all(keys);
+  };
+  return obj;
+};
+assert.deepEqual(boot().home.learningSummary, {health: [], pendingCount: 0, proposalCount: 0});
+assert.deepEqual(reads, [2, 6], '通常の控えならホーム・学び・管理者の状態を一度に読む');
+
+const flag = {key:'factor_clamp', planId:'P1', fy:2026};
+const content = {
+  health: [{ ...flag, clientName:'internal' }],
+  pending: [{proposals:[{target:'internal'}, {}]}, {proposals:[{}]}],
+  history: ['internal']
+};
+const json = JSON.stringify(content);
+env.cache[full] = '2';
+env.cache[full + '_0'] = json.slice(0, 15);
+env.cache[full + '_1'] = json.slice(15);
+const home = boot().home;
+assert.deepEqual(home.learningSummary, {health: [flag], pendingCount: 2, proposalCount: 3});
+assert.ok(home.system);
+assert.equal(env.call('apiHome()').learningSummary, undefined, 'ホームの控えには要約を混ぜない');
+env.as(MEMBER);
+const member = boot().home;
+assert.equal(member.learningSummary, undefined);
+assert.equal(member.system, undefined);
+env.as(OUTSIDER);
+assert.equal(boot().allowed, false);
+env.as(OWNER);
+failBatch = true;
+assert.ok(boot().home.system, '一括取得の失敗時も個別に読み直す');
+assert.equal(boot().home.learningSummary, undefined);
+failBatch = false;
+delete env.cache[full + '_1'];
+assert.equal(boot().home.learningSummary, undefined);
+env.cache[full] = '1';
+for (const s of ['{', 'null', '{}', '{"pending":[{}],"health":[]}',
+  JSON.stringify({...content, health:[{...flag, fy:{name:'internal'}}]})]) {
+  env.cache[full + '_0'] = s;
+  assert.equal(boot().home.learningSummary, undefined);
+  const recovered = env.call('apiAiLearning()');
+  assert.deepEqual(J(recovered.pending), [], '要約を作れない控えは詳細の取得でも使い回さない');
+  assert.deepEqual(J(recovered.health), []);
+  assert.ok(boot().home.learningSummary, '正しい控えに戻る');
+}
+env.cache[full + '_0'] = json;
+assert.ok(boot().home.learningSummary);
+env.run('appBumpGen_()');
+assert.equal(boot().home.learningSummary, undefined, '書き込み後に古い要約は出さない');
+
+// 実際の HtmlOutput にある setContent も模擬。通常の表示と、権限がないときには時間を付けない。
+const service = env.ctx.HtmlService;
+const template = service.createTemplateFromFile;
+service.createTemplateFromFile = name => {
+  const t = template(name);
+  const evaluate = t.evaluate;
+  t.evaluate = () => {
+    const out = evaluate();
+    out.getContent = () => out.html;
+    out.setContent = html => { out.html = html; return out; };
+    return out;
+  };
+  return t;
+};
+const tag = startupTiming => env.ctx.doGet({parameter:{startupTiming}}).getContent().match(/<html\b[^>]*>/)[0];
+assert.doesNotMatch(tag(''), /data-startup/);
+assert.doesNotMatch(tag('yes'), /data-startup/);
+const attrs = [...tag('1').matchAll(/data-startup-(\w+)-ms="\d+"/g)].map(m => m[1]);
+assert.deepEqual(attrs.sort(), ['checks','data','html','identity','setup','total']);
+env.as(OUTSIDER);
+assert.doesNotMatch(tag('1'), /data-startup/);
+console.log('app-home-startup: all tests passed');

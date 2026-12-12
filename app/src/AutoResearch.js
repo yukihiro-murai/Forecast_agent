@@ -505,20 +505,22 @@ function appAutoResearchOnOpen_(ctx) {
 
 // ---- 状態（ホームの仕組みの状態） ----
 
+function appAutoResearchCacheKey_(fy) { return 'AUTO_RESEARCH\u0001' + fy; }
+
 /**
  * 自動の AI 調査の状態: { enabled, schedule, trigger, lastTickAt, lastTick, lastStartedPlan, lastResult, running, night, failures7d, stalePlans }
  * night = 最後の晩に使った時間と始めた計画の数（{ date, count, usedMs, limitMs, maxPlans, today, label }。まだ無ければ null）。
  * stalePlans = 最後の A-4 から 7 日を過ぎた対象の計画（古い順）と、自動で最後に試した結果（準備ができていない理由など）。
  * 状態と理由の印には、画面の名前（statusLabel・reasonLabel・viaLabel）を添える
  */
-function appAutoResearchStatus_(props) {
+function appAutoResearchStatus_(props, prefetched) {
   const st = appAutoResearchState_(props);
   const now = appAutoResearchNow_();
   const nowMs = now.getTime();
   const fy = appFy_(now);
   const L = appAutoResearchLabel_;
   let plans = null;
-  try { plans = appCachedRead_('AUTO_RESEARCH\u0001' + fy, () => appAutoResearchPlans_(fy)); } catch (e) { plans = null; }
+  try { plans = appCachedRead_(appAutoResearchCacheKey_(fy), () => appAutoResearchPlans_(fy), null, prefetched); } catch (e) { plans = null; }
   const tried = st.tried || {};
   const trig = appAutoResearchChecked_(props);
   const chain = st.chain && nowMs - new Date(st.chain.startedAt).getTime() < 2 * 3600 * 1000 ? st.chain : null;   // 2 時間より前のものは止まったとみなす

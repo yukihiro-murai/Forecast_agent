@@ -6,13 +6,36 @@
  * 入口を置かない（2026-10-13。所有者でない管理者もブラウザから呼べたため）。所有者が apiOwnerTask で、同じ中の関数・同じ操作の名前で動かす（OwnerTask.js）。
  */
 function doGet(e) {
+  // 明示した検査時だけ、固定名の経過時間を返す。利用者情報や入力値は記録しない。
+  const timing = e && e.parameter && e.parameter.startupTiming === '1' ? {} : null;
+  const started = timing && Date.now();
   const t = HtmlService.createTemplateFromFile('UI');
   t.charsJs = APP_UI_CHARS_JS;
   // 所有者が開いたときは、毎日のバックアップ（Backup.js）と自動の AI 調査（AutoResearch.js）のトリガーを確かめる（どちらも 1 日 1 回だけ。バックアップを先に）
-  t.bootJson = JSON.stringify(api_('APP.OPEN', { minRole: 'VIEWER', audit: false, allowAnonymousView: true }, ctx => { appBackupOnOpen_(ctx); appAutoResearchOnOpen_(ctx); return appBootstrap_(ctx); }))
+  const boot = api_('APP.OPEN', { minRole: 'VIEWER', audit: false, allowAnonymousView: true, timing }, ctx => {
+    const checking = timing && Date.now();
+    appBackupOnOpen_(ctx);
+    appAutoResearchOnOpen_(ctx);
+    const reading = timing && Date.now();
+    const result = appBootstrap_(ctx);
+    if (timing) {
+      timing.checks = reading - checking;
+      timing.data = Date.now() - reading;
+    }
+    return result;
+  });
+  const rendering = timing && Date.now();
+  t.bootJson = JSON.stringify(boot)
     .replace(/</g, '\\u003c');
   const out = appRenderHomeHtml_(t).setTitle(APP_NAME).addMetaTag('viewport', 'width=device-width, initial-scale=1');
   try { out.setFaviconUrl(APP_FAVICON_URL); } catch (err) { Logger.log('favicon: ' + (err && err.message ? err.message : err)); }
+  if (timing && boot.allowed && typeof out.setContent === 'function') {
+    timing.html = Date.now() - rendering;
+    timing.total = Date.now() - started;
+    const attrs = Object.keys(timing).map(k => ' data-startup-' + k + '-ms="' + Math.max(0, timing[k]) + '"').join('');
+    try { out.setContent(out.getContent().replace(/<html\b/i, match => match + attrs)); }
+    catch (err) { Logger.log('起動時間の表示を省略しました'); }
+  }
   return out;
 }
 
@@ -93,6 +116,18 @@ function apiPeopleLearning() {
     appCachedRead_('PEOPLE\u0001' + appInsightDetail_(ctx) + '\u0001' + appToday_(), () => appPeopleLearning_(ctx)), { hits: appHitPeopleView_(ctx) }));
 }
 
+function appAiLearningCacheKey_(ctx) {
+  return 'AILEARN\u0001' + appInsightDetail_(ctx) + '\u0001' + appToday_();
+}
+
+// JSON として読めても、必要な項目を欠く控えなら詳細の取得時に作り直す。
+function appAiLearningCacheValid_(data) {
+  return !!data && Array.isArray(data.health) && Array.isArray(data.pending) &&
+    data.pending.every(p => p && Array.isArray(p.proposals)) &&
+    data.health.every(h => h && typeof h.key === 'string' && typeof h.planId === 'string' &&
+      (typeof h.fy === 'string' || Number.isFinite(h.fy)));
+}
+
 /**
  * 学び: AI の学び（信頼度の学び・全計画で縮めた偏り・精度の推移・補正の変化・承認待ちの提案・気になる点）。閲覧は社内全員。読むだけ。
  * 承認待ちの提案と補正の変化の、人や話題の名前と信頼度の提案の根拠は予算策定担当以上だけ（メーカーに限った担当は、そのメーカーの計画の分だけ）。人の学びと同じく、控えの鍵に見せ方も入れる。
@@ -101,7 +136,7 @@ function apiPeopleLearning() {
  */
 function apiAiLearning() {
   return api_('INSIGHT.AI', { minRole: 'VIEWER', audit: false }, ctx => Object.assign(
-    appCachedRead_('AILEARN\u0001' + appInsightDetail_(ctx) + '\u0001' + appToday_(), () => appAiLearning_(ctx)), { landing: appLandingPriorView_(),
+    appCachedRead_(appAiLearningCacheKey_(ctx), () => appAiLearning_(ctx), appAiLearningCacheValid_), { landing: appLandingPriorView_(),
       research: appHitResearchView_(ctx) }));
 }
 
@@ -215,6 +250,7 @@ function triggerAutoResearch(e) {
 function api_(action, opts, fn) {
   opts = opts || {};
   APP_STORE_CACHE_ = {};
+  const authStart = opts.timing && Date.now();
   let user = appCurrentUser_();
   let fromTrigger = true;
   if (opts.trigger) {
@@ -223,9 +259,14 @@ function api_(action, opts, fn) {
     fromTrigger = t.ok;
   }
   const roles = appRolesOf_(user);
+  const setupStart = opts.timing && Date.now();
   const ctx = { user: user, roles: roles, actor: user.email || '(unknown)', requestId: Utilities.getUuid() };
   if (roles.length) appAutoEnsureTables_(ctx);   // 社内の人の最初の操作で、版を上げて足した表を作る
   const allowed = fromTrigger && (opts.ownerOnly ? user.isOwner : appHasRole_(roles, opts.minRole || 'ADMIN', opts.clientId));
+  if (opts.timing) {
+    opts.timing.identity = setupStart - authStart;
+    opts.timing.setup = Date.now() - setupStart;
+  }
   try {
     if (!allowed) {
       if (opts.allowAnonymousView) return appSerialize_(appDeniedBootstrap_(ctx));
@@ -299,7 +340,7 @@ function appBootstrap_(ctx) {
     allowed: true,
     activeJob: activeJob,
     // ホームの中身も最初に渡す（開いてすぐ出せる。通信を 1 回減らす）。読めなければ画面が読み直す
-    home: (() => { try { return setUp && appHasRole_(ctx.roles, 'VIEWER') ? appHome_(ctx, undefined, statusProps) : null; } catch (e) { Logger.log('ホームの中身: ' + (e && e.message ? e.message : e)); return null; } })()
+    home: (() => { try { return setUp && appHasRole_(ctx.roles, 'VIEWER') ? appHome_(ctx, undefined, statusProps, true) : null; } catch (e) { Logger.log('ホームの中身: ' + (e && e.message ? e.message : e)); return null; } })()
   };
 }
 

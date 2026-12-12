@@ -77,7 +77,7 @@ const auditCols = makeEnv().run('APP_LOG_TABLES.AUDIT');
     const body = extractFunction(sources['Api.js'], name);
     assert.ok(body.slice(body.indexOf('{') + 1).trim().startsWith('return api_('), `${name} は api_ だけを通す`);
   }
-  assert.match(extractFunction(sources['Api.js'], 'doGet'), /api_\('APP\.OPEN', \{ minRole: 'VIEWER', audit: false, allowAnonymousView: true \}/);
+  assert.match(extractFunction(sources['Api.js'], 'doGet'), /api_\('APP\.OPEN', \{ minRole: 'VIEWER', audit: false, allowAnonymousView: true, timing \}/);
   // 業務のコードは SpreadsheetApp を Store / Audit / Setup の外で触らない
   for (const [file, src] of Object.entries(sources)) {
     // 所有者の全表保全照合は、書かずに退避ブックを直接読む（専用テストで書込0を検査する）。
