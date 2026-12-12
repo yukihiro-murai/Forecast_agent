@@ -11,9 +11,25 @@ function doGet(e) {
   // 所有者が開いたときは、毎日のバックアップ（Backup.js）と自動の AI 調査（AutoResearch.js）のトリガーを確かめる（どちらも 1 日 1 回だけ。バックアップを先に）
   t.bootJson = JSON.stringify(api_('APP.OPEN', { minRole: 'VIEWER', audit: false, allowAnonymousView: true }, ctx => { appBackupOnOpen_(ctx); appAutoResearchOnOpen_(ctx); return appBootstrap_(ctx); }))
     .replace(/</g, '\\u003c');
-  const out = t.evaluate().setTitle(APP_NAME).addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  const out = appRenderHomeHtml_(t).setTitle(APP_NAME).addMetaTag('viewport', 'width=device-width, initial-scale=1');
   try { out.setFaviconUrl(APP_FAVICON_URL); } catch (err) { Logger.log('favicon: ' + (err && err.message ? err.message : err)); }
   return out;
+}
+
+/** UI の固定2箇所だけを一度で差し込む。本人確認・初期データ生成は上で一度だけ行う。 */
+function appRenderHomeHtml_(t) {
+  if (typeof t.getRawContent === 'function') {
+    try {
+      const parts = t.getRawContent().split('<?');
+      const chars = '!= charsJs ?>', boot = '!= bootJson ?>';
+      if (parts.length === 3 && parts[1].startsWith(chars) && parts[2].startsWith(boot)) {
+        // 文字列の置換記号やテンプレートに似た入力を再評価しない。bootJson は < を処理済み。
+        return HtmlService.createHtmlOutput(parts[0] + t.charsJs + parts[1].slice(chars.length)
+          + t.bootJson + parts[2].slice(boot.length));
+      }
+    } catch (e) { Logger.log('ホームの HTML を通常のテンプレートで再構成します'); }
+  }
+  return t.evaluate();
 }
 
 function apiSetup() {
