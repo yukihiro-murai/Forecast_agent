@@ -111,4 +111,70 @@ const attrs = [...tag('1').matchAll(/data-startup-(\w+)-ms="\d+"/g)].map(m => m[
 assert.deepEqual(attrs.sort(), ['checks','data','html','identity','setup','total']);
 env.as(OUTSIDER);
 assert.doesNotMatch(tag('1'), /data-startup/);
+// 初回の一覧再構成と、直後の再表示を別々に計数する。実表や共有キャッシュには接続しない。
+{
+  const first = setUpEnv();
+  const output = [['FY2026 売上予測'], ...Array.from({length:24}, () => []), ['年度合計（予測）', 900, 1000, 1100]];
+  first.seedPlan(first.makeBook('見本', {
+    CONFIG: {values:[['項目','値'],['メーカー','見本'],['FY',2026],['担当者','']]},
+    OUTPUT: {values: output}
+  }));
+  first.boot(); // 合成データの初期設定・移行は測定外。ここから読み取り結果の世代だけを切り替える。
+  first.run('appBumpGen_()');
+  const names = ['CLIENTS','FORECAST_RUNS','ENG_ROWS','ENG_PROCESS_STATUS','PLANS','PLAN_VERSIONS'];
+  const counts = {lastRow:0, dataRange:0, batch:0, individual:0};
+  for (const name of names) {
+    const sheet = first.data().getSheetByName(name);
+    const last = sheet.getLastRow;
+    sheet.getLastRow = () => { counts.lastRow++; return last(); };
+    // モック内部の getLastRow 呼び出しはアプリからの明示呼出回数に含めない。
+    sheet.getDataRange = () => {
+      counts.dataRange++;
+      return sheet.getRange(1, 1, Math.max(1,last()), Math.max(1,sheet.getLastColumn()));
+    };
+  }
+  const getCache = first.ctx.CacheService.getScriptCache;
+  let failBatch = false;
+  first.ctx.CacheService.getScriptCache = () => {
+    const cache = getCache(), put = cache.put;
+    cache.putAll = (values,ttl) => {
+      counts.batch++;
+      if (failBatch) throw new Error('synthetic cache issue');
+      for (const [k,v] of Object.entries(values)) put(k,v,ttl);
+    };
+    cache.put = (key,v,ttl) => {
+      if (key.startsWith('RC_')) counts.individual++;
+      put(key,v,ttl);
+    };
+    return cache;
+  };
+  const cold=first.boot().home;
+  assert.equal(cold.plans.length,1);
+  console.log('first-open', JSON.stringify(counts));
+  assert.equal(counts.lastRow,0);
+  assert.equal(counts.dataRange,names.length);
+  assert.equal(counts.batch,3);
+  assert.equal(counts.individual,2,'権限の控えは従来の個別処理を維持');
+  const snapshot={...counts};
+  assert.deepEqual(first.boot().home.plans,cold.plans);
+  assert.deepEqual(counts,snapshot,'warm boot needs no extra contacts with these tables');
+  assert.ok(!first.run('APP_STORE_CACHE_.initialHome'));
+  const chunkKey=first.run("appReadCacheKey_('fixture')");
+  first.run("APP_STORE_CACHE_.initialHome=true; try { appCachedRead_('fixture',()=>({s:'あ'.repeat(62000)})); } finally { delete APP_STORE_CACHE_.initialHome; }");
+  assert.equal(first.cache[chunkKey],'3');
+  assert.equal(first.run("appCachedRead_('fixture',()=>null).s.length"),62000);
+  delete first.cache[chunkKey+'_1'];
+  assert.equal(first.run("appCachedRead_('fixture',()=>({s:'fresh'})).s"),'fresh');
+  // 一時保管の一括失敗と範囲取得エラーでは同じ値を個別経路で取得する。
+  first.run('appBumpGen_()');
+  first.data().getSheetByName('ENG_ROWS').getDataRange=()=>{throw new Error('unavailable');};
+  failBatch=true;
+  assert.deepEqual(first.boot().home.plans,cold.plans);
+  assert.ok(counts.lastRow>=1 && counts.individual>=snapshot.individual+8);
+  const plans=first.data().getSheetByName('PLANS');
+  plans.getRange(1,1).setValue('invalid');
+  first.run('appBumpGen_()');
+  assert.equal(first.boot().home,null,'head mismatch must fail closed');
+  assert.ok(!first.run('APP_STORE_CACHE_.initialHome'),'always leave initial read mode');
+}
 console.log('app-home-startup: all tests passed');

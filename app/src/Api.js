@@ -340,8 +340,16 @@ function appBootstrap_(ctx) {
     allowed: true,
     activeJob: activeJob,
     // ホームの中身も最初に渡す（開いてすぐ出せる。通信を 1 回減らす）。読めなければ画面が読み直す
-    home: (() => { try { return setUp && appHasRole_(ctx.roles, 'VIEWER') ? appHome_(ctx, undefined, statusProps, true) : null; } catch (e) { Logger.log('ホームの中身: ' + (e && e.message ? e.message : e)); return null; } })()
+    home: setUp && appHasRole_(ctx.roles, 'VIEWER') ? appInitialHome_(ctx, statusProps) : null
   };
+}
+
+/** 初期設定や権限の判定が終わってから、ホームを読む間だけまとめて取得する。 */
+function appInitialHome_(ctx, statusProps) {
+  APP_STORE_CACHE_.initialHome = true;
+  try { return appHome_(ctx, undefined, statusProps, true); }
+  catch (e) { Logger.log('ホームの中身: ' + (e && e.message ? e.message : e)); return null; }
+  finally { delete APP_STORE_CACHE_.initialHome; }
 }
 
 function appDeniedBootstrap_(ctx) {

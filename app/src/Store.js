@@ -302,15 +302,24 @@ function appRawTable_(name, known) {
   const def = APP_TABLES[name];
   const checked = !!(APP_STORE_CACHE_.sheets && APP_STORE_CACHE_.sheets[name]);
   const sh = known ? known.sh : appTableSheet_(name, false, true);
-  const last = known ? known.last : sh.getLastRow();
   const n = def.columns.length;
   const text = r => r.map(v => (v === null || v === undefined ? '' : String(v)));
   if (checked) {
+    const last = known ? known.last : sh.getLastRow();
     const w = appTableWidth_(name);
     raw[name] = last < 2 ? [] : sh.getRange(2, 1, last - 1, w).getValues().map(r => appPadRow_(text(r), w, n));
     return raw[name];
   }
-  const vals = appReadWide_(sh, 1, Math.max(1, last), n);
+  // 列数が一致する表は、最終行を別途照会せず、使用範囲をそのまま読む。
+  // 移行前の表・定義外の列・範囲を取得できないときは従来の列範囲を維持する。
+  let vals;
+  if (APP_STORE_CACHE_.initialHome && !known) {
+    try {
+      const range = sh.getDataRange();
+      if (range.getNumColumns() === n) vals = range.getValues();
+    } catch (error) { /* 下の通常の範囲指定へ戻す */ }
+  }
+  if (!vals) vals = appReadWide_(sh, 1, Math.max(1, known ? known.last : sh.getLastRow()), n);
   appCheckTableHead_(name, sh, vals[0]);
   const w = appTableWidth_(name);
   raw[name] = vals.slice(1).map(r => appPadRow_(text(r), w, n));
@@ -410,6 +419,15 @@ function appCachedRead_(key, fn, cacheIf, prefetched) {
     const text = JSON.stringify(appSerialize_(v));
     const parts = Math.max(1, Math.ceil(text.length / APP_READ_CHUNK));
     if (parts <= 40) {
+      if (APP_STORE_CACHE_.initialHome && typeof cache.putAll === 'function') {
+        // 一覧の再構成時は同じ世代の断片と個数を一度に送る。欠けた断片は読取時に破棄される。
+        const chunks = { [k]: String(parts) };
+        for (let i = 0; i < parts; i++) chunks[k + '_' + i] = text.slice(i * APP_READ_CHUNK, (i + 1) * APP_READ_CHUNK);
+        try {
+          cache.putAll(chunks, APP_READ_TTL_SEC);
+          return v;
+        } catch (error) { /* 一括保管が使えなければ、断片の後に個数を記録する */ }
+      }
       for (let i = 0; i < parts; i++) cache.put(k + '_' + i, text.slice(i * APP_READ_CHUNK, (i + 1) * APP_READ_CHUNK), APP_READ_TTL_SEC);
       cache.put(k, String(parts), APP_READ_TTL_SEC);
     }
