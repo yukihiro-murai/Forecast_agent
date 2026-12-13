@@ -258,12 +258,16 @@ function api_(action, opts, fn) {
     user = t.user;
     fromTrigger = t.ok;
   }
-  const roles = appRolesOf_(user);
+  const rolesStart = opts.timing && Date.now();
+  // 単体の起動で役割を確認する間だけ。後続の初期設定、保存、トリガーには引き継がない。
+  const roles = action === 'APP.OPEN' ? appOpeningRoles_(user, opts.timing) : appRolesOf_(user);
   const setupStart = opts.timing && Date.now();
   const ctx = { user: user, roles: roles, actor: user.email || '(unknown)', requestId: Utilities.getUuid() };
   if (roles.length) appAutoEnsureTables_(ctx);   // 社内の人の最初の操作で、版を上げて足した表を作る
   const allowed = fromTrigger && (opts.ownerOnly ? user.isOwner : appHasRole_(roles, opts.minRole || 'ADMIN', opts.clientId));
   if (opts.timing) {
+    opts.timing.user = rolesStart - authStart;
+    opts.timing.roles = setupStart - rolesStart;
     opts.timing.identity = setupStart - authStart;
     opts.timing.setup = Date.now() - setupStart;
   }
@@ -316,6 +320,12 @@ function appIsOwnTrigger_(e, handler) {
 /** google.script.run で返せる形にする（Date などを文字列にする） */
 function appSerialize_(v) {
   return v === undefined ? null : JSON.parse(JSON.stringify(v));
+}
+
+function appOpeningRoles_(user, timing) {
+  APP_STORE_CACHE_.openingRoles = { timing };
+  try { return appRolesOf_(user); }
+  finally { delete APP_STORE_CACHE_.openingRoles; }
 }
 
 function appBootstrap_(ctx) {

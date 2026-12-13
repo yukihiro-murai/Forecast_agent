@@ -169,11 +169,20 @@ function appIsSetUp_() {
   return !!appProps_().getProperty(APP_PROP.dataId);
 }
 
+/** 起動時の権限表の計測。固定名の経過時間だけを返し、役割・利用者・キャッシュ鍵は出さない。 */
+function appRoleReadPhase_(name, read) {
+  const timing = APP_STORE_CACHE_.openingRoles && APP_STORE_CACHE_.openingRoles.timing;
+  if (!timing) return read();
+  const start = Date.now();
+  try { return read(); }
+  finally { timing[name] = Date.now() - start; }
+}
+
 function appDataSpreadsheet_() {
   if (APP_STORE_CACHE_.data) return APP_STORE_CACHE_.data;
   const id = appProps_().getProperty(APP_PROP.dataId);
   if (!id) throw new Error('データ本体がまだありません。管理者が「初期設定」を実行してください。');
-  APP_STORE_CACHE_.data = SpreadsheetApp.openById(id);
+  APP_STORE_CACHE_.data = appRoleReadPhase_('roleopen', () => SpreadsheetApp.openById(id));
   return APP_STORE_CACHE_.data;
 }
 
@@ -188,7 +197,7 @@ function appTableSheet_(name, create, headLater) {
   if (sheets[name]) return sheets[name];
   const found = APP_STORE_CACHE_.found || (APP_STORE_CACHE_.found = {});   // 見つけたが、見出しはまだ確かめていないシート
   const ss = appDataSpreadsheet_();
-  let sh = found[name] || ss.getSheetByName(name);
+  let sh = found[name] || appRoleReadPhase_('rolelookup', () => ss.getSheetByName(name));
   if (!sh) {
     if (!create) throw new Error('表がありません（' + name + '）。管理者が「初期設定」を実行してください。');
     sh = ss.insertSheet(name);
@@ -313,13 +322,20 @@ function appRawTable_(name, known) {
   // 列数が一致する表は、最終行を別途照会せず、使用範囲をそのまま読む。
   // 移行前の表・定義外の列・範囲を取得できないときは従来の列範囲を維持する。
   let vals;
-  if (APP_STORE_CACHE_.initialHome && !known) {
+  const openingRoles = APP_STORE_CACHE_.openingRoles && name === 'ROLES';
+  if ((APP_STORE_CACHE_.initialHome || openingRoles) && !known) {
     try {
-      const range = sh.getDataRange();
-      if (range.getNumColumns() === n) vals = range.getValues();
+      const range = appRoleReadPhase_('rolerange', () => {
+        const used = sh.getDataRange();
+        return used.getNumColumns() === n ? used : null;
+      });
+      if (range) vals = appRoleReadPhase_('rolevalues', () => range.getValues());
     } catch (error) { /* 下の通常の範囲指定へ戻す */ }
   }
-  if (!vals) vals = appReadWide_(sh, 1, Math.max(1, known ? known.last : sh.getLastRow()), n);
+  if (!vals) {
+    const read = () => appReadWide_(sh, 1, Math.max(1, known ? known.last : sh.getLastRow()), n);
+    vals = openingRoles ? appRoleReadPhase_('rolefallback', read) : read();
+  }
   appCheckTableHead_(name, sh, vals[0]);
   const w = appTableWidth_(name);
   raw[name] = vals.slice(1).map(r => appPadRow_(text(r), w, n));
@@ -406,6 +422,9 @@ function appReadCacheKey_(key) {
  * cacheIf（任意）が偽の結果は、既存の控えからも返さず、新しく覚えない。未確認の診断の再試行に使う。
  */
 function appCachedRead_(key, fn, cacheIf, prefetched) {
+  const openingRoles = APP_STORE_CACHE_.openingRoles && key.startsWith('ROLES\u0001');
+  const timing = openingRoles && APP_STORE_CACHE_.openingRoles.timing;
+  const lookupStart = timing && Date.now();
   const cache = CacheService.getScriptCache();
   const k = appReadCacheKey_(key);
   try {
@@ -413,14 +432,16 @@ function appCachedRead_(key, fn, cacheIf, prefetched) {
     const text = prefetched && Object.prototype.hasOwnProperty.call(prefetched, k) ? prefetched[k] : appCacheChunks_(cache, k);
     if (text !== null) { const value = JSON.parse(text); if (!cacheIf || cacheIf(value)) return value; }
   } catch (e) { /* 控えが壊れていれば読み直す */ }
+  finally { if (timing) timing.rolecache = Date.now() - lookupStart; }
   const v = fn();
   if (cacheIf && !cacheIf(v)) return v;
+  const writeStart = timing && Date.now();
   try {
     const text = JSON.stringify(appSerialize_(v));
     const parts = Math.max(1, Math.ceil(text.length / APP_READ_CHUNK));
     if (parts <= 40) {
-      if (APP_STORE_CACHE_.initialHome && typeof cache.putAll === 'function') {
-        // 一覧の再構成時は同じ世代の断片と個数を一度に送る。欠けた断片は読取時に破棄される。
+      if ((APP_STORE_CACHE_.initialHome || openingRoles) && typeof cache.putAll === 'function') {
+        // 起動時は同じ世代の断片と個数を一度に送る。欠けた断片は読取時に破棄される。
         const chunks = { [k]: String(parts) };
         for (let i = 0; i < parts; i++) chunks[k + '_' + i] = text.slice(i * APP_READ_CHUNK, (i + 1) * APP_READ_CHUNK);
         try {
@@ -432,6 +453,7 @@ function appCachedRead_(key, fn, cacheIf, prefetched) {
       cache.put(k, String(parts), APP_READ_TTL_SEC);
     }
   } catch (e) { Logger.log('読んだ結果を控えられません: ' + (e && e.message ? e.message : e)); }
+  finally { if (timing) timing.rolewrite = Date.now() - writeStart; }
   return v;
 }
 

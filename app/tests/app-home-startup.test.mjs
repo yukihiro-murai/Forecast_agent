@@ -105,10 +105,16 @@ service.createTemplateFromFile = name => {
   return t;
 };
 const tag = startupTiming => env.ctx.doGet({parameter:{startupTiming}}).getContent().match(/<html\b[^>]*>/)[0];
+// この3回は同じ10分枠。権限表を取り直した場合の属性は app-open-roles.test.mjs で確認。
+const instant = Date.now();
+env.ctx.Date = class extends Date {
+  constructor(...args) { super(...(args.length ? args : [instant])); }
+  static now() { return instant; }
+};
 assert.doesNotMatch(tag(''), /data-startup/);
 assert.doesNotMatch(tag('yes'), /data-startup/);
 const attrs = [...tag('1').matchAll(/data-startup-(\w+)-ms="\d+"/g)].map(m => m[1]);
-assert.deepEqual(attrs.sort(), ['checks','data','html','identity','setup','total']);
+assert.deepEqual(attrs.sort(), ['checks','data','html','identity','rolecache','roles','setup','total','user']);
 env.as(OUTSIDER);
 assert.doesNotMatch(tag('1'), /data-startup/);
 // 初回の一覧再構成と、直後の再表示を別々に計数する。実表や共有キャッシュには接続しない。
@@ -154,7 +160,7 @@ assert.doesNotMatch(tag('1'), /data-startup/);
   assert.equal(counts.lastRow,0);
   assert.equal(counts.dataRange,names.length);
   assert.equal(counts.batch,3);
-  assert.equal(counts.individual,2,'権限の控えは従来の個別処理を維持');
+  assert.equal(counts.individual,2,'doGet 以外の役割確認は従来の個別処理を維持');
   const snapshot={...counts};
   assert.deepEqual(first.boot().home.plans,cold.plans);
   assert.deepEqual(counts,snapshot,'warm boot needs no extra contacts with these tables');
