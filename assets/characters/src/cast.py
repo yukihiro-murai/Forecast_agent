@@ -130,10 +130,29 @@ CAST = [
 # 図鑑 gen.py の WHITE_FACE・WIDE_GAP のうち、このアプリのキャラに当たる分 (2026-12-13)。図鑑と絵を一致させる
 WHITE_FACE = {'kumori', 'mousho'}
 WIDE_GAP = {'mikakunin': 10.1}
+# 図鑑の規格の枠 (2026-12-14)。図鑑の frame.json のうち、このアプリのキャラに当たる分の写し。
+# 体の外接の長い辺を 64 に収めて中心を (40, 40) に置き、目の大きさを規格 (標準 2.6・小 2.0) に揃える。図鑑の gen.py の frame_body・frame_fs と同じ計算
+FRAME = {
+    'yomi': {"s": 0.901, "tx": 3.8, "ty": 6.2, "r": 2.6},
+    'mousho': {"s": 0.865, "tx": 5.4, "ty": 4.5, "r": 2.6},
+    'kaisei': {"s": 0.883, "tx": 4.7, "ty": 3.8, "r": 2.6},
+    'harenochi': {"s": 0.895, "tx": 7.1, "ty": 10.5, "r": 2.0},
+    'kumori': {"s": 0.895, "tx": 3.5, "ty": 4.2, "r": 2.6},
+    'ame': {"s": 0.97, "tx": 0.7, "ty": -1.7, "r": 2.6},
+    'sekka': {"s": 0.97, "tx": 1.2, "ty": 1.2, "r": 2.0},
+    'taifuu': {"s": 0.842, "tx": 6.3, "ty": 5.8, "r": 2.0},
+    'tenpen': {"s": 0.88, "tx": 1.6, "ty": 6.9, "r": 2.6},
+    'mikakunin': {"s": 0.877, "tx": 4.9, "ty": 5.0, "r": 2.6},
+}
 def svg_of(c, mood=None):
-    """図鑑の compose() と同じ合成 (body + 顔)。mood で表情違い"""
-    fs = dict(c[3], gap=WIDE_GAP[c[0]]) if c[0] in WIDE_GAP else c[3]
-    return kit.compose(c[2], fs, '#ffffff' if c[0] in WHITE_FACE else c[4], mood)
+    """図鑑の add() と同じ合成 (枠を当てた body + 顔)。mood で表情違い"""
+    fs = dict(c[3], gap=WIDE_GAP[c[0]]) if c[0] in WIDE_GAP else dict(c[3])
+    fr = FRAME[c[0]]; s = fr['s']; far = kit.mouth_is_far(fs); fs['far'] = far
+    fs['x'] = round(fs.get('x', 40) * s + fr['tx'], 2); fs['y'] = round(fs.get('y', 40) * s + fr['ty'], 2)
+    for key, dflt in (('gap', 8), ('my', 11), ('w', 12)): fs[key] = round(fs.get(key, dflt) * s, 2)
+    fs['r'] = fr['r']
+    body = c[2] if (s == 1 and not fr['tx'] and not fr['ty']) else f'<g transform="translate({kit._f(float(fr["tx"]))} {kit._f(float(fr["ty"]))})' + ('' if s == 1 else f' scale({s:g})') + f'">{c[2]}</g>'
+    return kit.compose(body, fs, '#ffffff' if c[0] in WHITE_FACE else c[4], mood)
 
 
 # ---------- よみ 5 ポーズ (body と fs の組。顔は図鑑の部品) ----------
@@ -167,7 +186,8 @@ YOMI_POSES = [
      dict(YOMI_FS, eyes='arcs', mouth='grin', w=9, my=7.5), '保存・実行・確認が終わったとき'),
 ]
 def pose_svg(p):
-    return kit.compose(p[2], p[3], Y_CYAN)
+    fs = dict(p[3]); fs['r'] = round(fs['r'] * kit.EYE_R / YOMI_FS['r'], 2)   # ポーズの目も規格の大きさに (びっくりの大きい目は同じ比で)
+    return kit.compose(p[2], fs, Y_CYAN)
 
 # ---------- ファビコン (よみの頭だけを 32 升に枠いっぱいで描いた専用の絵) ----------
 # 16px のタブでつぶれないよう、手足を省いて頭と顔を大きくし、風車型風向風速計は小さく載せる。色は本体と同じ
