@@ -300,6 +300,90 @@ function appPadRow_(r, w, n) {
 // ---- 読んだ表の控え（この実行の間だけ。書いた表とロックを取ったときは捨てる）----
 // 1 回の処理で同じ表を何度も読む（入力のハッシュ・キーの重複の確認・控えの作成など）。スプレッドシートを読むのは 1 回にする
 
+// 通信に失敗したときに通常読取を優先する印。本人・表の中身や権限の有効期限は持たない。
+const APP_STARTUP_NATIVE_KEY = 'APP_STARTUP_NATIVE_1';
+
+/** 通常の全列が含まれると確認できた表だけ、appRawTable_ と同じ幅のテキスト配列にする。 */
+function appStartupRows_(name, range) {
+  if (!range || range.majorDimension !== 'ROWS' || typeof range.range !== 'string') return null;
+  const area = /^([^!]+)!A1:([A-Z]+)([1-9]\d*)$/.exec(range.range);
+  if (!area || (area[1] !== name && area[1] !== "'" + name + "'")) return null;
+  const columns = APP_TABLES[name].columns;
+  const width = area[2].split('').reduce((n, letter) => n * 26 + letter.charCodeAt(0) - 64, 0);
+  const values = range.values;
+  if (width < columns.length || !Array.isArray(values) || values.length > Number(area[3]) ||
+      !Array.isArray(values[0]) || values[0].length !== columns.length ||
+      !columns.every((c, j) => values[0][j] === c)) return null;
+  // 日付シリアル等の文字列化は通常読取と意味が変わる。API が省略する行末の空セルだけ補う。
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    if (!Array.isArray(row) || row.length > columns.length || row.some(v => typeof v !== 'string')) return null;
+    while (row.length < columns.length) row.push('');
+  }
+  return values.slice(1);
+}
+
+/**
+ * 起動中の読み取り専用。権限の確認中は ROLES だけ、確認後の初期集計では毎回使う小さな表だけを読む。
+ * 大きな履歴や ENG_ROWS は従来のまま。保存用のシートや、別の実行に渡す控えはここでは作らない。
+ */
+function appStartupTables_(purpose) {
+  const roles = purpose === 'roles';
+  const phase = roles ? APP_STORE_CACHE_.openingRoles : APP_STORE_CACHE_.initialHome;
+  if (!phase || APP_STORE_CACHE_.startupBatchUnavailable || typeof UrlFetchApp === 'undefined') return;
+  const names = roles ? ['ROLES'] : ['PLANS', 'PLAN_VERSIONS'];
+  if (purpose === 'portfolio') names.push('CLIENT_NAMES', 'CLIENTS', 'ENG_PROCESS_STATUS', 'ENG_EVAL_COMPARE_MONTHLY', 'SETTINGS');
+  const raw = APP_STORE_CACHE_.raw || (APP_STORE_CACHE_.raw = {});
+  if (names.some(name => raw[name] || (APP_STORE_CACHE_.sheets && APP_STORE_CACHE_.sheets[name]))) return;
+  // API が無効・過負荷のときは繰り返し待たず、従来の経路で最新の表を読む。
+  try {
+    if (APP_STORE_CACHE_.startupBatchUnavailable === undefined) {
+      APP_STORE_CACHE_.startupBatchUnavailable = CacheService.getScriptCache().get(APP_STARTUP_NATIVE_KEY) === '1';
+      if (APP_STORE_CACHE_.startupBatchUnavailable) return;
+    }
+  } catch (error) { /* 印が読めなければ一括取得を試す */ }
+  const start = phase.timing && Date.now();
+  let used = false;
+  try {
+    const id = appProps_().getProperty(APP_PROP.dataId);
+    if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return;
+    const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + id +
+      '/values:batchGet?majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE&prettyPrint=false' +
+      names.map(name => '&ranges=%27' + name + '%27').join('');
+    const response = UrlFetchApp.fetch(url, {
+      method: 'get', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      followRedirects: false, muteHttpExceptions: true, timeoutSeconds: roles ? 3 : 4
+    });
+    if (response.getResponseCode() !== 200) {
+      APP_STORE_CACHE_.startupBatchUnavailable = true;
+      return;
+    }
+    const body = JSON.parse(response.getContentText());
+    const ranges = body.valueRanges;
+    if (body.spreadsheetId !== id || !Array.isArray(ranges) || ranges.length !== names.length) return;
+    const tables = {};
+    for (let i = 0; i < names.length; i++) {
+      const rows = appStartupRows_(names[i], ranges[i]);
+      if (!rows) return;
+      tables[names[i]] = rows;
+    }
+    Object.assign(raw, tables); // 範囲・見出し・本文が全部そろってから既存の型変換に渡す。
+    used = true;
+  } catch (error) {
+    // 通信や応答に問題があるときは実表から取り直す。URL・応答本文・認証情報はログに出さない。
+    APP_STORE_CACHE_.startupBatchUnavailable = true;
+    Logger.log('初期画面の一括取得を見送り、通常の読み取りに戻します。');
+  } finally {
+    if (APP_STORE_CACHE_.startupBatchUnavailable) {
+      try { CacheService.getScriptCache().put(APP_STARTUP_NATIVE_KEY, '1', 1800); } catch (error) { /* 通常読取は継続 */ }
+    }
+    if (phase.timing) {
+      const label = roles ? 'rolebatch' : purpose === 'portfolio' ? 'homebatch' : 'approvalbatch';
+      phase.timing[label + (used ? '' : 'miss')] = Date.now() - start;
+    }
+  }
+}
+
 /**
  * 表の 2 行目から最後の行までのセル（文字列）。読み込んだものを控える。
  * 見出しをまだ確かめていない表は、見出しと本文を 1 回で読み、見出しが定義と違えば止める（今までどおり）。
@@ -307,6 +391,9 @@ function appPadRow_(r, w, n) {
  */
 function appRawTable_(name, known) {
   const raw = APP_STORE_CACHE_.raw || (APP_STORE_CACHE_.raw = {});
+  if (!known && name === 'ROLES' && APP_STORE_CACHE_.openingRoles && !APP_STORE_CACHE_.data && !raw[name]) {
+    appStartupTables_('roles');
+  }
   if (raw[name]) return raw[name];
   const def = APP_TABLES[name];
   const checked = !!(APP_STORE_CACHE_.sheets && APP_STORE_CACHE_.sheets[name]);

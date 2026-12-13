@@ -10,7 +10,18 @@
  * 控えの鍵は前の形（計画の並びだけ）の 'PORTFOLIO' と分ける（アプリの版を上げずに公開しても、前の形の控えを読まない）
  */
 function appPortfolioAll_() {
-  return appCachedRead_('PORTFOLIO_ALL\u0001' + appToday_(), () => appPortfolioData_());
+  return appCachedRead_('PORTFOLIO_ALL\u0001' + appToday_(), () => {
+    // 日付やデータの版が変わり、初期画面の集計を実際に作り直す場合だけ。
+    const opening = APP_STORE_CACHE_.initialHome;
+    if (!opening) return appPortfolioData_();
+    const start = opening.timing && Date.now();
+    try {
+      appStartupTables_('portfolio');
+      return appPortfolioData_();
+    } finally {
+      if (opening.timing) opening.timing.portfolio = Date.now() - start;
+    }
+  });
 }
 
 /** 全部の計画の要点（計画の一覧と同じもの）。データ本体が変わらない間（その日のうち）は控えから */
@@ -75,6 +86,8 @@ function appHomeData_(ctx, fyAsked) {
   const budgeted = appBudgetPlanRows_(plans);
   const pick = budgeted.length ? budgeted : plans;
   const fy = fyAsked || (pick.some(p => String(p.fy) === thisFy) ? thisFy : pick.reduce((m, p) => (m === null || String(p.fy) > m ? String(p.fy) : m), null) || thisFy);
+  // 全体集計が既にあり、本人のホームだけを作る場合に必要な2表。取得済みなら読み直さない。
+  if (APP_STORE_CACHE_.initialHome) appStartupTables_('approvals');
   const planRows = appReadTable_('PLANS');
   const clientOf = {};
   planRows.forEach(p => { clientOf[p.plan_id] = p.client_id; });
