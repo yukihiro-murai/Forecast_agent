@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """顔パーツ合成 — キャラクター図鑑 (~/Documents/GAS/shared/character-library/gen.py) の顔部品の写し。
 
-gen.py の「目2点・口1本」部品 (eyes / mouths / face_svg / compose / face_label) をそのまま写し、
+gen.py の「丸い目 2 つ・口 1 本」部品 (2026-12-13 に標準の目を縦長の丸い目へ替えた) (eyes / mouths / face_svg / compose / face_label) をそのまま写し、
 予報シリーズで使う 2 種類の目を足している:
   half  … 半目 (まぶたの一文字 + 下半分の黒目)。快晴の傲慢顔・曇りの眠そう顔・晴れのち曇りの太陽
   swirl … ぐるぐる目 (外へ広がる 2 回転強の渦)。天変地異
@@ -33,7 +33,7 @@ def svg(body):
 EYE_KINDS = ['dots', 'closed', 'squint', 'wink', 'peek', 'arcs']
 MOUTH_KINDS = ['line', 'smile', 'frown', 'o', 'open', 'cat', 'wave', 'grin', 'smirk', 'tongue', 'none']
 MOODS = {  # 表情バリエーション (自動生成)。既定の顔はキャラ固有 (fs 指定)
-    'happy': ('arcs', 'smile'), 'surprised': ('dots', 'o'), 'sleepy': ('closed', 'line'),
+    'happy': ('arcs', 'smile'), 'surprised': ('round', 'o'), 'sleepy': ('closed', 'line'),
     'worried': ('dots', 'frown'), 'excited': ('squint', 'grin'), 'wink': ('wink', 'smile'),
 }
 MOOD_LABEL = {'happy': 'うれしい', 'surprised': 'びっくり', 'sleepy': 'ねむい', 'worried': 'しんぱい', 'excited': 'はりきり', 'wink': 'ウインク'}
@@ -46,8 +46,18 @@ RARITY_LABEL = {'common': 'いつも', 'rare': 'たまに (週 1 くらい)', 's
 
 def _f(v):
     return f'{v:.1f}'.rstrip('0').rstrip('.') if isinstance(v, float) else str(v)
-def f_eyes_dots(x, y, ink, gap=8, r=2.8):
-    return f'<circle cx="{_f(x-gap)}" cy="{_f(y)}" r="{_f(r)}" fill="{ink}"/><circle cx="{_f(x+gap)}" cy="{_f(y)}" r="{_f(r)}" fill="{ink}"/>'
+EYE_W, EYE_H = 1.25, 2.05  # 目の標準形 (2026-12-13): 縦長の丸い目。r に対する半幅・半高の倍率。全キャラ共通
+def _pill(cx, y, ink, r):
+    rx, ry = r * EYE_W, r * EYE_H
+    return f'<rect x="{_f(round(cx-rx, 2))}" y="{_f(round(y-ry, 2))}" width="{_f(round(2*rx, 2))}" height="{_f(round(2*ry, 2))}" rx="{_f(round(rx, 2))}" fill="{ink}"/>'
+def _gap(gap, r):  # 目が大きくなったぶん、左右がくっつかない間隔を保つ
+    return max(gap, r * EYE_W + 1.6)
+def f_eyes_dots(x, y, ink, gap=8, r=2.8):  # 標準の目。名前は dots のままだが、描くのは縦長の丸い目
+    g = _gap(gap, r)
+    return _pill(x - g, y, ink, r) + _pill(x + g, y, ink, r)
+def f_eyes_round(x, y, ink, gap=8, r=2.8):  # まん丸の目 (びっくり)
+    g = _gap(gap, r); R = r * 1.5
+    return f'<circle cx="{_f(x-g)}" cy="{_f(y)}" r="{_f(round(R, 2))}" fill="{ink}"/><circle cx="{_f(x+g)}" cy="{_f(y)}" r="{_f(round(R, 2))}" fill="{ink}"/>'
 def f_eyes_closed(x, y, ink, gap=8, r=2.8):
     h = max(6, r * 2.8); sw = max(2, r)
     return f'<path d="M{_f(x-gap-h/2)} {_f(y)}h{_f(h)}M{_f(x+gap-h/2)} {_f(y)}h{_f(h)}" stroke="{ink}" stroke-width="{_f(sw)}" stroke-linecap="round"/>'
@@ -56,8 +66,8 @@ def f_eyes_squint(x, y, ink, gap=8, r=2.8):  # > <
     return (f'<path d="M{_f(x-o)} {_f(y-h)}l{_f(o-i)} {_f(h)}-{_f(o-i)} {_f(h)}M{_f(x+o)} {_f(y-h)}l-{_f(o-i)} {_f(h)} {_f(o-i)} {_f(h)}" '
             f'stroke="{ink}" stroke-width="{_f(max(2, r))}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>')
 def f_eyes_wink(x, y, ink, gap=8, r=2.8):
-    h = max(6, r * 2.8)
-    return f'<circle cx="{_f(x-gap)}" cy="{_f(y)}" r="{_f(r)}" fill="{ink}"/><path d="M{_f(x+gap-h/2)} {_f(y)}h{_f(h)}" stroke="{ink}" stroke-width="{_f(max(2, r))}" stroke-linecap="round"/>'
+    h = max(6, r * 2.8); gap = _gap(gap, r)
+    return _pill(x - gap, y, ink, r) + f'<path d="M{_f(x+gap-h/2)} {_f(y)}h{_f(h)}" stroke="{ink}" stroke-width="{_f(max(2, r))}" stroke-linecap="round"/>'
 def f_eyes_peek(x, y, ink, gap=8, r=2.8):  # 片目を見開いて覗き込む
     R = r * 2.1
     return (f'<circle cx="{_f(x-gap)}" cy="{_f(y)}" r="{_f(R)}" fill="none" stroke="{ink}" stroke-width="{_f(max(2, r))}"/>'
@@ -77,7 +87,7 @@ def f_eyes_yen(x, y, ink, gap=8, r=2.8):  # ¥ の目 (お金のマーク。深�
     return one(x - gap) + one(x + gap)
 def f_eyes_none(x, y, ink, gap=8, r=2.8):  # 目なし (レンズが光って目が見えない眼鏡等)
     return ''
-EYES = {'dots': f_eyes_dots, 'closed': f_eyes_closed, 'squint': f_eyes_squint, 'wink': f_eyes_wink, 'peek': f_eyes_peek, 'arcs': f_eyes_arcs, 'yen': f_eyes_yen, 'none': f_eyes_none}
+EYES = {'dots': f_eyes_dots, 'round': f_eyes_round, 'closed': f_eyes_closed, 'squint': f_eyes_squint, 'wink': f_eyes_wink, 'peek': f_eyes_peek, 'arcs': f_eyes_arcs, 'yen': f_eyes_yen, 'none': f_eyes_none}
 def f_mouth_line(x, y, ink, w=12):
     return f'<path d="M{_f(x-w/2)} {_f(y)}h{_f(w)}" stroke="{ink}" stroke-width="3" stroke-linecap="round"/>'
 def f_mouth_smile(x, y, ink, w=12):
@@ -120,9 +130,11 @@ def face_svg(fs, ink, mood=None):
     if mood:
         mood_eyes, mouth = MOODS[mood]
         if not fs.get('keep_eyes'): eyes = mood_eyes
-        if mood == 'surprised': r = r * 1.15
+        if mood == 'surprised' and eyes != 'round': r = r * 1.15
         if mood == 'sleepy': w = max(6, w * 0.6)
     if fs.get('no_mouth'): mouth = 'none'
+    if eyes in ('dots', 'wink', 'round'):  # 縦長の目の下端に口が重ならないよう、口を目の下へ逃がす (図鑑 gen.py と同じ)
+        my = max(my, r * (1.5 if eyes == 'round' else EYE_H) + (4.6 if mouth in ('o', 'open', 'frown') else 3.4))
     return EYES[eyes](x, y, ink, gap, r) + MOUTHS[mouth](x, y + my, ink, w)
 def compose(body, fs, ink, mood=None):
     return svg(body + face_svg(fs, ink, mood))
