@@ -127,9 +127,13 @@ CAST = [
     ('tenpen', '天変地異', tenpen_body, TENPEN_FS, WHITE),
     ('mikakunin', '未確認・霧', mikakunin_body, MIKAKUNIN_FS, SLATE),
 ]
+# 図鑑 gen.py の WHITE_FACE・WIDE_GAP のうち、このアプリのキャラに当たる分 (2026-12-13)。図鑑と絵を一致させる
+WHITE_FACE = {'kumori', 'mousho'}
+WIDE_GAP = {'mikakunin': 10.1}
 def svg_of(c, mood=None):
     """図鑑の compose() と同じ合成 (body + 顔)。mood で表情違い"""
-    return kit.compose(c[2], c[3], c[4], mood)
+    fs = dict(c[3], gap=WIDE_GAP[c[0]]) if c[0] in WIDE_GAP else c[3]
+    return kit.compose(c[2], fs, '#ffffff' if c[0] in WHITE_FACE else c[4], mood)
 
 
 # ---------- よみ 5 ポーズ (body と fs の組。顔は図鑑の部品) ----------

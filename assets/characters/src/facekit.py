@@ -46,7 +46,7 @@ RARITY_LABEL = {'common': 'いつも', 'rare': 'たまに (週 1 くらい)', 's
 
 def _f(v):
     return f'{v:.1f}'.rstrip('0').rstrip('.') if isinstance(v, float) else str(v)
-EYE_W, EYE_H = 1.25, 2.05  # 目の標準形 (2026-12-13): 縦長の丸い目。r に対する半幅・半高の倍率。全キャラ共通
+EYE_W, EYE_H = 1.15, 2.35  # 目の標準形 (2026-12-13): 縦長の丸い目。r に対する半幅・半高の倍率。全キャラ共通
 def _pill(cx, y, ink, r):
     rx, ry = r * EYE_W, r * EYE_H
     return f'<rect x="{_f(round(cx-rx, 2))}" y="{_f(round(y-ry, 2))}" width="{_f(round(2*rx, 2))}" height="{_f(round(2*ry, 2))}" rx="{_f(round(rx, 2))}" fill="{ink}"/>'
@@ -133,9 +133,29 @@ def face_svg(fs, ink, mood=None):
         if mood == 'surprised' and eyes != 'round': r = r * 1.15
         if mood == 'sleepy': w = max(6, w * 0.6)
     if fs.get('no_mouth'): mouth = 'none'
-    if eyes in ('dots', 'wink', 'round'):  # 縦長の目の下端に口が重ならないよう、口を目の下へ逃がす (図鑑 gen.py と同じ)
+    if fs.get('eyes', 'dots') in ('dots', 'wink'):  # 標準の目のキャラは、顔の配置を共通の決まりで整える (2026-12-13)
+        if fs.get('fixed'): gap = _gap(gap, r); my = max(my, r * EYE_H + MOUTH_NEAR)
+        else: x, y, gap, my, w = cute_layout(x, y, gap, r, my, w, fs.get('mouth', 'smile'), fs.get('no_mouth'))
+        if mouth in ('o', 'open', 'frown') and fs.get('mouth', 'smile') not in ('o', 'open', 'frown'): my += 1.2
+        if eyes == 'round': my += 0.6
+    elif eyes in ('dots', 'wink', 'round'):  # 閉じ目などのキャラが表情違いで縦長の目になるとき、口を目の下へ逃がす
         my = max(my, r * (1.5 if eyes == 'round' else EYE_H) + (4.6 if mouth in ('o', 'open', 'frown') else 3.4))
     return EYES[eyes](x, y, ink, gap, r) + MOUTHS[mouth](x, y + my, ink, w)
+MOUTH_NEAR, MOUTH_NEAR_OPEN, MOUTH_FAR = 3.7, 4.6, 8.0
+def cute_layout(x, y, gap, r, my, w, mouth, no_mouth=False):
+    """標準の目 (縦長の丸い目) のキャラの顔の配置を整える。かわいく見える 3 つの決まり:
+    1. 口は目のすぐ下に置く (目の下端から MOUTH_NEAR)。離れていた分の半分だけ目を下げ、半分だけ口を上げるので、顔全体の位置は体の中で変わらない
+    2. 口は小さく (両目の内側の幅まで)
+    3. 目は左右がくっつかない間隔を保つ
+    口を体の別の場所 (あご・くちばしの下など) にわざと離して置いているキャラ (MOUTH_FAR より遠い) は触らない。"""
+    g = _gap(gap, r); ry = r * EYE_H; rx = r * EYE_W
+    if mouth == 'none' or no_mouth: return x, y, g, my, w
+    near = ry + (MOUTH_NEAR_OPEN if mouth in ('o', 'open', 'frown') else MOUTH_NEAR)
+    if my < near: my = near
+    elif my - near <= MOUTH_FAR:
+        d = my - near; y = round(y + d / 2, 1); my = near
+    w = min(w, 9.0, max(5.0, round(2 * (g - rx) - 0.5, 1)))
+    return x, y, g, round(my, 1), w
 def compose(body, fs, ink, mood=None):
     return svg(body + face_svg(fs, ink, mood))
 def face_label(fs):
