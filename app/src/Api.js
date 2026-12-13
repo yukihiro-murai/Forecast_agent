@@ -17,7 +17,7 @@ function doGet(e) {
     appBackupOnOpen_(ctx);
     appAutoResearchOnOpen_(ctx);
     const reading = timing && Date.now();
-    const result = appBootstrap_(ctx);
+    const result = appBootstrap_(ctx, timing);
     if (timing) {
       timing.checks = reading - checking;
       timing.data = Date.now() - reading;
@@ -328,7 +328,7 @@ function appOpeningRoles_(user, timing) {
   finally { delete APP_STORE_CACHE_.openingRoles; }
 }
 
-function appBootstrap_(ctx) {
+function appBootstrap_(ctx, timing) {
   const isAdmin = appHasRole_(ctx.roles, 'ADMIN');
   const setUp = appIsSetUp_();
   let activeJob = null;
@@ -350,13 +350,13 @@ function appBootstrap_(ctx) {
     allowed: true,
     activeJob: activeJob,
     // ホームの中身も最初に渡す（開いてすぐ出せる。通信を 1 回減らす）。読めなければ画面が読み直す
-    home: setUp && appHasRole_(ctx.roles, 'VIEWER') ? appInitialHome_(ctx, statusProps) : null
+    home: setUp && appHasRole_(ctx.roles, 'VIEWER') ? appInitialHome_(ctx, statusProps, timing) : null
   };
 }
 
 /** 初期設定や権限の判定が終わってから、ホームを読む間だけまとめて取得する。 */
-function appInitialHome_(ctx, statusProps) {
-  APP_STORE_CACHE_.initialHome = true;
+function appInitialHome_(ctx, statusProps, timing) {
+  APP_STORE_CACHE_.initialHome = { timing };
   try { return appHome_(ctx, undefined, statusProps, true); }
   catch (e) { Logger.log('ホームの中身: ' + (e && e.message ? e.message : e)); return null; }
   finally { delete APP_STORE_CACHE_.initialHome; }
