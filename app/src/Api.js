@@ -6,8 +6,8 @@
  * 入口を置かない（2026-10-13。所有者でない管理者もブラウザから呼べたため）。所有者が apiOwnerTask で、同じ中の関数・同じ操作の名前で動かす（OwnerTask.js）。
  */
 function doGet(e) {
-  // 明示した検査時だけ、固定名の経過時間を返す。利用者情報や入力値は記録しない。
-  const timing = e && e.parameter && e.parameter.startupTiming === '1' ? {} : null;
+  // 明示した検査時だけ、経過時間と一括取得の固定分類を返す。初期データや共有キャッシュには入れない。
+  const timing = e && e.parameter && e.parameter.startupTiming === '1' ? { batchResults: {} } : null;
   const started = timing && Date.now();
   const t = HtmlService.createTemplateFromFile('UI');
   t.charsJs = APP_UI_CHARS_JS;
@@ -32,8 +32,12 @@ function doGet(e) {
   if (timing && boot.allowed && typeof out.setContent === 'function') {
     timing.html = Date.now() - rendering;
     timing.total = Date.now() - started;
-    const attrs = Object.keys(timing).map(k => ' data-startup-' + k + '-ms="' + Math.max(0, timing[k]) + '"').join('');
-    try { out.setContent(out.getContent().replace(/<html\b/i, match => match + attrs)); }
+    try {
+      const { batchResults, ...times } = timing;
+      const attrs = Object.keys(times).map(k => ' data-startup-' + k + '-ms="' + Math.max(0, times[k]) + '"').join('');
+      const results = Object.keys(batchResults).map(k => ' data-startup-' + k + '-result="' + batchResults[k] + '"').join('');
+      out.setContent(out.getContent().replace(/<html\b/i, match => match + attrs + results));
+    }
     catch (err) { Logger.log('起動時間の表示を省略しました'); }
   }
   return out;
