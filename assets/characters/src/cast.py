@@ -8,6 +8,7 @@
 import math
 import facekit as kit
 import tone
+import line
 NAVY = '#0F3557'; INK = '#1f3a5f'; SLATE = '#33465a'; WHITE = '#ffffff'
 def f(v): return kit._f(round(v, 2))
 
@@ -136,15 +137,17 @@ WIDE_GAP = {'mikakunin': 10.1}
 FRAME = {
     'yomi': {"s": 0.901, "tx": 3.8, "ty": 6.2, "r": 2.6},
     'mousho': {"s": 0.871, "tx": 5.2, "ty": 4.3, "r": 2.6},
-    'kaisei': {"s": 0.883, "tx": 4.7, "ty": 3.8, "r": 2.6},
+    'kaisei': {"s": 0.877, "tx": 4.9, "ty": 4.0, "r": 2.6},
     'harenochi': {"s": 0.895, "tx": 7.1, "ty": 10.5, "r": 2.0},
     'kumori': {"s": 0.895, "tx": 3.5, "ty": 4.2, "r": 2.6},
     'ame': {"s": 0.97, "tx": 0.7, "ty": -1.7, "r": 2.6},
-    'sekka': {"s": 0.97, "tx": 1.2, "ty": 1.2, "r": 2.0},
-    'taifuu': {"s": 0.842, "tx": 6.3, "ty": 5.8, "r": 2.0},
+    'sekka': {"s": 0.962, "tx": 1.5, "ty": 1.5, "r": 2.0},
+    'taifuu': {"s": 0.848, "tx": 6.1, "ty": 5.6, "r": 2.0},
     'tenpen': {"s": 0.88, "tx": 1.6, "ty": 6.9, "r": 2.6},
     'mikakunin': {"s": 0.877, "tx": 4.9, "ty": 5.0, "r": 2.6},
 }
+# 図鑑の line.json のうち、このアプリのキャラに当たる分の写し (体の中の線の段を決めるときの拡縮率)
+LINE_S0 = {"yomi": 0.901, "mousho": 0.871, "kaisei": 0.883, "harenochi": 0.895, "kumori": 0.895, "ame": 0.97, "sekka": 0.97, "taifuu": 0.842, "tenpen": 0.88, "mikakunin": 0.877}
 def svg_of(c, mood=None):
     """図鑑の add() と同じ合成 (枠を当てた body + 顔)。mood で表情違い"""
     fs = dict(c[3], gap=WIDE_GAP[c[0]]) if c[0] in WIDE_GAP else dict(c[3])
@@ -153,6 +156,7 @@ def svg_of(c, mood=None):
     for key, dflt in (('gap', 8), ('my', 11), ('w', 12)): fs[key] = round(fs.get(key, dflt) * s, 2)
     fs['r'] = fr['r']
     raw = tone.tone_body(c[2], c[4])   # 図鑑のトーンの規格 (顔の色と同じ色は変えない)
+    raw = line.line_body(raw, s, LINE_S0[c[0]])   # 図鑑の体の中の線の規格 (太さを 5 段に)
     body = raw if (s == 1 and not fr['tx'] and not fr['ty']) else f'<g transform="translate({kit._f(float(fr["tx"]))} {kit._f(float(fr["ty"]))})' + ('' if s == 1 else f' scale({s:g})') + f'">{raw}</g>'
     return kit.compose(body, fs, '#ffffff' if c[0] in WHITE_FACE else c[4], mood)
 
