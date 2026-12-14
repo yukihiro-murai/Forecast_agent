@@ -303,24 +303,50 @@ function appPadRow_(r, w, n) {
 // 通信に失敗したときに通常読取を優先する印。本人・表の中身や権限の有効期限は持たない。
 const APP_STARTUP_NATIVE_KEY = 'APP_STARTUP_NATIVE_1';
 
-/** 通常の全列が含まれると確認できた表だけ、appRawTable_ と同じ幅のテキスト配列にする。 */
+/** 診断時の 403 だけ、構造化された理由を固定の分類に置き換える。メッセージや付随情報は使わない。 */
+function appStartupHttpResult_(status, response) {
+  if (status === 403) {
+    try {
+      const text = response.getContentText();
+      if (typeof text !== 'string' || text.length > 65536) return 'http-403';
+      const body = JSON.parse(text);
+      const details = body && body.error && body.error.details;
+      if (!Array.isArray(details)) return 'http-403';
+      for (const info of details.slice(0, 16)) {
+        if (!info || info['@type'] !== 'type.googleapis.com/google.rpc.ErrorInfo') continue;
+        switch (info.reason) {
+          case 'SERVICE_DISABLED': return 'http-403-service-disabled';
+          case 'ACCESS_TOKEN_SCOPE_INSUFFICIENT': return 'http-403-scope';
+          case 'IAM_PERMISSION_DENIED': return 'http-403-iam';
+        }
+      }
+    } catch (error) { /* 分類できなくても元の HTTP 判定と通常読取を維持する */ }
+    return 'http-403';
+  }
+  if ([400, 401, 404, 408, 429].includes(status)) return 'http-' + status;
+  if (Number.isInteger(status) && status >= 500 && status < 600) return 'http-5xx';
+  return 'http-other';
+}
+
+/** 全列を検査したテキスト配列か、採用できない理由だけを返す。表名・行番号・値は理由に含めない。 */
 function appStartupRows_(name, range) {
-  if (!range || range.majorDimension !== 'ROWS' || typeof range.range !== 'string') return null;
+  if (!range || range.majorDimension !== 'ROWS' || typeof range.range !== 'string') return { reason: 'range' };
   const area = /^([^!]+)!A1:([A-Z]+)([1-9]\d*)$/.exec(range.range);
-  if (!area || (area[1] !== name && area[1] !== "'" + name + "'")) return null;
+  if (!area || (area[1] !== name && area[1] !== "'" + name + "'")) return { reason: 'range' };
   const columns = APP_TABLES[name].columns;
   const width = area[2].split('').reduce((n, letter) => n * 26 + letter.charCodeAt(0) - 64, 0);
   const values = range.values;
-  if (width < columns.length || !Array.isArray(values) || values.length > Number(area[3]) ||
-      !Array.isArray(values[0]) || values[0].length !== columns.length ||
-      !columns.every((c, j) => values[0][j] === c)) return null;
+  if (width < columns.length || !Array.isArray(values) || values.length > Number(area[3])) return { reason: 'range' };
+  if (!Array.isArray(values[0]) || values[0].length !== columns.length ||
+      !columns.every((c, j) => values[0][j] === c)) return { reason: 'header' };
   // 日付シリアル等の文字列化は通常読取と意味が変わる。API が省略する行末の空セルだけ補う。
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
-    if (!Array.isArray(row) || row.length > columns.length || row.some(v => typeof v !== 'string')) return null;
+    if (!Array.isArray(row) || row.length > columns.length) return { reason: 'row' };
+    if (row.some(v => typeof v !== 'string')) return { reason: 'cell-type' };
     while (row.length < columns.length) row.push('');
   }
-  return values.slice(1);
+  return { rows: values.slice(1) };
 }
 
 /**
@@ -330,7 +356,13 @@ function appStartupRows_(name, range) {
 function appStartupTables_(purpose) {
   const roles = purpose === 'roles';
   const phase = roles ? APP_STORE_CACHE_.openingRoles : APP_STORE_CACHE_.initialHome;
-  if (!phase || APP_STORE_CACHE_.startupBatchUnavailable || typeof UrlFetchApp === 'undefined') return;
+  if (!phase) return;
+  const label = roles ? 'rolebatch' : purpose === 'portfolio' ? 'homebatch' : 'approvalbatch';
+  const results = phase.timing && phase.timing.batchResults;
+  if (APP_STORE_CACHE_.startupBatchUnavailable || typeof UrlFetchApp === 'undefined') {
+    if (results) results[label] = APP_STORE_CACHE_.startupBatchUnavailable ? 'backoff' : 'unavailable';
+    return;
+  }
   const names = roles ? ['ROLES'] : ['PLANS', 'PLAN_VERSIONS'];
   if (purpose === 'portfolio') names.push('CLIENT_NAMES', 'CLIENTS', 'ENG_PROCESS_STATUS', 'ENG_EVAL_COMPARE_MONTHLY', 'SETTINGS');
   const raw = APP_STORE_CACHE_.raw || (APP_STORE_CACHE_.raw = {});
@@ -339,36 +371,52 @@ function appStartupTables_(purpose) {
   try {
     if (APP_STORE_CACHE_.startupBatchUnavailable === undefined) {
       APP_STORE_CACHE_.startupBatchUnavailable = CacheService.getScriptCache().get(APP_STARTUP_NATIVE_KEY) === '1';
-      if (APP_STORE_CACHE_.startupBatchUnavailable) return;
+      if (APP_STORE_CACHE_.startupBatchUnavailable) {
+        if (results) results[label] = 'backoff';
+        return;
+      }
     }
   } catch (error) { /* 印が読めなければ一括取得を試す */ }
   const start = phase.timing && Date.now();
-  let used = false;
+  // 例外は発生した段階だけを区別する。例外文やレスポンスを記録しない。
+  let result = 'config';
   try {
     const id = appProps_().getProperty(APP_PROP.dataId);
     if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return;
     const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + id +
       '/values:batchGet?majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE&prettyPrint=false' +
       names.map(name => '&ranges=%27' + name + '%27').join('');
+    result = 'token-error';
+    const token = ScriptApp.getOAuthToken();
+    result = 'fetch-error';
     const response = UrlFetchApp.fetch(url, {
-      method: 'get', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      method: 'get', headers: { Authorization: 'Bearer ' + token },
       followRedirects: false, muteHttpExceptions: true, timeoutSeconds: roles ? 3 : 4
     });
-    if (response.getResponseCode() !== 200) {
+    result = 'response-error';
+    const status = response.getResponseCode();
+    if (status !== 200) {
+      if (results) result = appStartupHttpResult_(status, response);
       APP_STORE_CACHE_.startupBatchUnavailable = true;
       return;
     }
-    const body = JSON.parse(response.getContentText());
+    const text = response.getContentText();
+    result = 'invalid-json';
+    const body = JSON.parse(text);
+    result = 'payload';
     const ranges = body.valueRanges;
     if (body.spreadsheetId !== id || !Array.isArray(ranges) || ranges.length !== names.length) return;
     const tables = {};
     for (let i = 0; i < names.length; i++) {
-      const rows = appStartupRows_(names[i], ranges[i]);
-      if (!rows) return;
-      tables[names[i]] = rows;
+      const table = appStartupRows_(names[i], ranges[i]);
+      if (!table.rows) {
+        result = table.reason;
+        return;
+      }
+      tables[names[i]] = table.rows;
     }
     Object.assign(raw, tables); // 範囲・見出し・本文が全部そろってから既存の型変換に渡す。
-    used = true;
+    result = 'ok';
   } catch (error) {
     // 通信や応答に問題があるときは実表から取り直す。URL・応答本文・認証情報はログに出さない。
     APP_STORE_CACHE_.startupBatchUnavailable = true;
@@ -378,8 +426,8 @@ function appStartupTables_(purpose) {
       try { CacheService.getScriptCache().put(APP_STARTUP_NATIVE_KEY, '1', 1800); } catch (error) { /* 通常読取は継続 */ }
     }
     if (phase.timing) {
-      const label = roles ? 'rolebatch' : purpose === 'portfolio' ? 'homebatch' : 'approvalbatch';
-      phase.timing[label + (used ? '' : 'miss')] = Date.now() - start;
+      phase.timing[label + (result === 'ok' ? '' : 'miss')] = Date.now() - start;
+      if (results) results[label] = result;
     }
   }
 }

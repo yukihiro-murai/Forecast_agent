@@ -48,14 +48,29 @@ function fixture(useBatch) {
       return { getResponseCode: () => status || 200, getContentText: () => JSON.stringify(response) };
     } };
   }
-  function open() {
+  // HtmlOutput の書き戻しも模擬し、計測なし・拒否時の HTML に診断が混ざらないことを検査する。
+  const create = env.ctx.HtmlService.createTemplateFromFile;
+  env.ctx.HtmlService.createTemplateFromFile = name => {
+    const template = create(name), evaluate = template.evaluate;
+    template.evaluate = () => {
+      const out = evaluate();
+      out.getContent = () => out.html;
+      out.setContent = html => { out.html = html; return out; };
+      return out;
+    };
+    return template;
+  };
+  function render(startupTiming) {
     reads.batches = []; reads.opens = 0; reads.native = [];
-    const html = env.ctx.doGet({ parameter: {} }).getContent();
+    const html = env.ctx.doGet({ parameter: { startupTiming } }).getContent();
     assert.ok(!html.includes('fixture-only'));
     assert.equal(env.run('!!(APP_STORE_CACHE_.initialHome || APP_STORE_CACHE_.openingRoles)'), false);
-    return JSON.parse(/var B = (.*);\n/.exec(html)[1]);
+    const boot = JSON.parse(/var B = (.*);\n/.exec(html)[1]);
+    const attrs = html.match(/<html\b[^>]*>/)[0];
+    if (startupTiming !== '1' || !boot.allowed) assert.doesNotMatch(attrs, /data-startup-/);
+    return { boot, attrs };
   }
-  return { env, open, reads, requests, roles, id: book.getId(), setActive: v => { roles.rows[1][active] = v; },
+  return { env, open: () => render().boot, render, reads, requests, roles, id: book.getId(), setActive: v => { roles.rows[1][active] = v; },
     tick: ms => { clock += ms; }, respond: f => { intercept = f; } };
 }
 
@@ -182,3 +197,100 @@ recovering.tick(1800000);
 assert.equal(recovering.open().user.isAdmin, true);
 assert.deepEqual(recovering.reads.batches, [['ROLES'], group], '日をまたいで再開したためホームも新たに集計する');
 console.log('startup reads: access boundaries, day change, invalid responses and native fallback OK');
+
+// 診断する実行だけに固定分類を返す。HTTP 失敗時に本文がなくても分類できる。
+const marker = 'fixture-only"><private>';
+const fail = () => { throw Error(marker); };
+const faults = [
+  ...[400, 401, 403, 404, 408, 429, 503, 302, marker].map(status => [
+    status === 503 ? 'http-5xx' : status === 302 || status === marker ? 'http-other' : 'http-' + status,
+    f => { f.env.ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => status, getContentText: fail }); }
+  ]),
+  ['token-error', f => { f.env.ctx.ScriptApp.getOAuthToken = fail; }],
+  ['fetch-error', f => { f.env.ctx.UrlFetchApp.fetch = fail; }],
+  ['response-error', f => { f.env.ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 200, getContentText: fail }); }],
+  ['invalid-json', f => { f.env.ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 200, getContentText: () => marker }); }]
+];
+const malformed = [
+  ['payload', r => { r.spreadsheetId = marker; }],
+  ['payload', r => { r.valueRanges = []; }],
+  ['range', r => { r.valueRanges[0].range = marker; }],
+  ['header', r => { r.valueRanges[0].values[0][0] = marker; }],
+  ['row', r => { r.valueRanges[0].values[1] = {}; }],
+  ['cell-type', r => { r.valueRanges[0].values[1][7] = true; }]
+];
+const results = attrs => Object.fromEntries([...attrs.matchAll(/data-startup-(\w+)-result="([^"]+)"/g)].map(m => [m[1], m[2]]));
+for (const [reason, setup] of [...faults, ...malformed]) {
+  const f = fixture(true);
+  f.setActive('FALSE');
+  const blocks = faults.some(([name]) => name === reason);
+  if (blocks) setup(f);
+  else f.respond(r => { if (r.valueRanges.length === 1) setup(r); });
+  const { boot, attrs } = f.render('1');
+  assert.equal(boot.user.isAdmin, false);
+  assert.equal(boot.home.plans.length, 1);
+  assert.match(attrs, /data-startup-rolebatchmiss-ms="\d+"/);
+  assert.doesNotMatch(attrs, /NaN|fixture-only|ROLES|https:|@/);
+  assert.deepEqual(f.env.state.scopeRequests, []);
+  assert.ok(f.env.logs.every(m => !m.includes('fixture-only')));
+  assert.equal(f.env.cache[key], blocks ? '1' : undefined);
+  assert.equal(results(attrs).rolebatch, reason);
+  assert.equal(results(attrs).homebatch, blocks ? 'backoff' : 'ok');
+  assert.deepEqual(results(f.render('1').attrs), {}, '直後の控えに前回の診断を載せない');
+}
+const diagnostic = fixture(true);
+const first = diagnostic.render('1');
+assert.deepEqual(first.boot, cold);
+assert.deepEqual(results(first.attrs), { rolebatch: 'ok', homebatch: 'ok' });
+assert.match(first.attrs, /data-startup-rolebatch-ms="\d+"/);
+diagnostic.env.as(OTHER);
+diagnostic.respond(() => 429);
+const approval = diagnostic.render('1');
+assert.deepEqual(results(approval.attrs), { approvalbatch: 'http-429' });
+assert.match(approval.attrs, /data-startup-approvalbatchmiss-ms="\d+"/);
+diagnostic.tick(600000);
+const cooldown = diagnostic.render('1');
+assert.equal(results(cooldown.attrs).rolebatch, 'backoff');
+assert.doesNotMatch(cooldown.attrs, /rolebatch(miss)?-ms/);
+assert.deepEqual(diagnostic.reads.batches, []);
+diagnostic.env.as(OUTSIDER);
+assert.equal(diagnostic.render('1').boot.allowed, false);
+const standard = fixture(true);
+standard.respond(() => 403);
+assert.equal(standard.open().allowed, true);
+standard.tick(600000);
+assert.equal(standard.render('yes').boot.allowed, true);
+const partial = fixture(true);
+partial.respond(r => { if (r.valueRanges.length > 1) r.valueRanges.pop(); });
+assert.deepEqual(results(partial.render('1').attrs), { rolebatch: 'ok', homebatch: 'payload' });
+assert.equal(results(fixture(false).render('1').attrs).rolebatch, 'unavailable');
+const errorInfo = reason => JSON.stringify({ error: { message: marker, details: [
+  { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, metadata: { project: marker } }
+] } });
+const forbidden = [
+  [errorInfo('SERVICE_DISABLED'), 'http-403-service-disabled'],
+  [errorInfo('ACCESS_TOKEN_SCOPE_INSUFFICIENT'), 'http-403-scope'],
+  [errorInfo('IAM_PERMISSION_DENIED'), 'http-403-iam'],
+  [errorInfo(marker), 'http-403'],
+  [errorInfo('SERVICE_DISABLED').replace('google.rpc.ErrorInfo', 'unknown'), 'http-403'],
+  [errorInfo('SERVICE_DISABLED').padEnd(65537), 'http-403'],
+  [marker, 'http-403']
+];
+for (const [text, expected] of forbidden) {
+  const f = fixture(true);
+  let reads = 0;
+  f.env.ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403, getContentText: () => { reads++; return text; } });
+  const page = f.render('1');
+  assert.equal(results(page.attrs).rolebatch, expected);
+  assert.equal(reads, 1);
+  assert.ok(f.env.logs.every(m => !m.includes('fixture-only')));
+  assert.equal(f.env.cache[key], '1');
+  assert.deepEqual(page.boot, cold);
+}
+const normal = fixture(true);
+let errorReads = 0;
+normal.env.ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403, getContentText: () => { errorReads++; return marker; } });
+assert.deepEqual(normal.open(), cold);
+assert.equal(errorReads, 0, '通常起動では 403 の追加診断を行わない');
+console.log('startup diagnostics:', forbidden.length, 'structured 403 and unknown reason cases OK');
+console.log('startup diagnostics:', faults.length + malformed.length, 'failure cases, privacy, fallback and phase boundaries OK');

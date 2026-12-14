@@ -597,6 +597,28 @@ Gemini 3 以降のモデル（`gemini-3.8-flash`・`gemini-4-hydrogen` など）
 - 表の列は `Schema.js` だけで決める。データ本体の 1 行目が定義と違えば書き込みを止める。列を変えるときは版を上げて移行する（列は後ろに足すだけ。`APP_ADDED_COLUMNS` に書くと、最初の操作が移す）。
 - `Assets.js` は自動生成（`cd ../assets/characters/src && python3 build.py`）。手で編集しない。
 
+### 起動時の一括取得の診断（作業ブランチ）
+
+閲覧が許可された画面を `?startupTiming=1` で開いたときだけ、アプリ内の `<html>` に経過時間と次の固定分類を付けます。通常の入口には付きません。診断のために表を読み直したり、再試行を早めたりはしません。
+
+| 属性 | 読み取る対象 |
+|---|---|
+| `data-startup-rolebatch-result` | 権限を確認する表 |
+| `data-startup-homebatch-result` | 全案件の集計を作り直すときの表 |
+| `data-startup-approvalbatch-result` | 本人の承認表示に必要な表 |
+
+| 値 | 見方 |
+|---|---|
+| `ok` | 一括取得した表をすべて検査し、採用した |
+| `backoff` / `unavailable` | 直前の失敗による再試行の抑制（最長30分） / 通信サービスがないため未試行 |
+| `config` / `token-error` / `fetch-error` / `response-error` | 設定の確認 / 認証情報の取得 / 通信 / 応答の読み取りの段階で中断 |
+| `http-400` / `http-401` / `http-403` / `http-404` / `http-408` / `http-429` / `http-5xx` / `http-other` | HTTPの応答区分。403だけでは原因を断定できない |
+| `http-403-service-disabled` / `http-403-scope` / `http-403-iam` | 403の構造化された理由が、サービス無効 / スコープ不足 / IAM拒否を明示している場合 |
+| `invalid-json` / `payload` | JSONの解析失敗 / 対象ブックや応答の構造・範囲数の不一致 |
+| `range` / `header` / `row` / `cell-type` | 範囲 / 見出し / 行の形 / セルの型が想定と違い、通常の方法で読み直した |
+
+属性がない場合は控えの利用などで処理を通っていない可能性があります。失敗や成功と数えません。以前からの `...batch-ms` と `...batchmiss-ms` は試行時の時間です。診断では例外文、応答本文、URL、認証情報、個人や表の識別子を出力・保存しません。起動後に共有するのは上記の属性と時間だけにし、画面全体やHTMLは共有しないでください。
+
 ## 確かめ方と反映
 
 テストは全部（`app/tests/*.test.mjs` と旧来の計算の `tests/*.test.mjs`）を 1 つのコマンドで動かします。1 本ずつ別の node で並べて動かし、止まったテストは出力の終わりを見せます（どれか止まれば終了コード 1）。
