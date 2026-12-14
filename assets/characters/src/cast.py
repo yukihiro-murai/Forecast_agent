@@ -193,7 +193,7 @@ def pose_svg(p):
 
 # ---------- ファビコン (よみの頭だけを 32 升に枠いっぱいで描いた専用の絵) ----------
 # 16px のタブでつぶれないよう、手足を省いて頭と顔を大きくし、風車型風向風速計は小さく載せる。色は本体と同じ
-FAVICON_SVG = ('<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">'
+FAVICON_SVG = tone.tone_body(('<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">'
                f'<path d="M16 9V4.6" stroke="{NAVY}" stroke-width="2.2" stroke-linecap="round"/>'
                f'<path d="M11 4a1.8 1.8 0 0 1 1.8-1.8h6.4l2.6 1.8-2.6 1.8h-6.4A1.8 1.8 0 0 1 11 4z" fill="{NAVY}"/>'
                f'<path d="M19.4 2.6l2.4-2.6h2.2l-1.4 2.6zM19.4 5.4l2.4 2.6h2.2l-1.4-2.6z" fill="{NAVY}"/>'
@@ -202,4 +202,4 @@ FAVICON_SVG = ('<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">'
                f'<rect x="3.6" y="13.6" width="24.8" height="15" rx="5.5" fill="{NAVY}"/>'
                f'<circle cx="10.8" cy="19.8" r="2.8" fill="{Y_CYAN}"/><circle cx="21.2" cy="19.8" r="2.8" fill="{Y_CYAN}"/>'
                f'<path d="M12.4 24.2q3.6 2.6 7.2 0" stroke="{Y_CYAN}" stroke-width="2" fill="none" stroke-linecap="round"/>'
-               '</svg>')
+               '</svg>'), Y_CYAN)   # 図鑑のトーンの規格 (本体のよみと同じ色になる)
