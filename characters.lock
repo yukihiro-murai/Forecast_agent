@@ -13,5 +13,24 @@
   "taifuu": "d89a3fc09ee6e7e3",
   "tenpen": "e592f56cb94c85d0",
   "mikakunin": "5592b8a2ac307d2b"
+ },
+ "files": {
+  "app/src/Assets.js": "9c287fe81765e294",
+  "assets/characters/favicon/yomi_favicon.svg": "2c9ecaede39a20bb",
+  "assets/characters/svg/ame.svg": "d8c8904c8c3bed28",
+  "assets/characters/svg/harenochi.svg": "0e9940a61d58f1f1",
+  "assets/characters/svg/kaisei.svg": "d19d6e71e1ebc2eb",
+  "assets/characters/svg/kumori.svg": "1da0399afaf34098",
+  "assets/characters/svg/mikakunin.svg": "085eaff26bb7d53a",
+  "assets/characters/svg/mousho.svg": "34d5d0168a38a61d",
+  "assets/characters/svg/sekka.svg": "223afde5b7627b60",
+  "assets/characters/svg/taifuu.svg": "ea2d9b46c913091d",
+  "assets/characters/svg/tenpen.svg": "45b63d5050a9e1e2",
+  "assets/characters/svg/yomi.svg": "f88a994d70778e7e",
+  "assets/characters/yomi/svg/yomi_discover.svg": "c6b17dc113724e30",
+  "assets/characters/yomi/svg/yomi_done.svg": "5b130d242b5ef576",
+  "assets/characters/yomi/svg/yomi_explain.svg": "281ecf3d306dd673",
+  "assets/characters/yomi/svg/yomi_guide.svg": "d1fd71fb6872da89",
+  "assets/characters/yomi/svg/yomi_observe.svg": "8a87c404fd29b505"
  }
 }
